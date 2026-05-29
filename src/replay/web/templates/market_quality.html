@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+{% block title %}Market Quality · Sanzan Replay{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Market Quality</h1>
+  <p class="muted">
+    Time-weighted top-of-book structure from <code>options_top5_changes</code>.
+    One-visible-market is a proxy: one order at best bid and ask, with no level-2 price on either side.
+  </p>
+
+  <form method="get" class="filter-bar">
+    <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <label>Right
+      <select name="right">
+        <option value="" {% if not right %}selected{% endif %}>Both</option>
+        <option value="C" {% if right == 'C' %}selected{% endif %}>Calls</option>
+        <option value="P" {% if right == 'P' %}selected{% endif %}>Puts</option>
+      </select>
+    </label>
+    <label>Stale cap
+      <select name="stale_cap_s">
+        {% for opt in stale_cap_options %}
+          <option value="{{ opt }}" {% if stale_cap_s == opt %}selected{% endif %}>{{ opt }}s</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="grow">Underlyings
+      <input type="text" name="underlyings" value="{{ underlyings_selected | join(',') }}"
+             list="underlying-options"
+             placeholder="blank = all, e.g. 1321,7203,7974">
+    </label>
+    <datalist id="underlying-options">
+      {% for opt in underlying_options %}
+        <option value="{{ opt.symbol }}">{{ opt.label }}</option>
+      {% endfor %}
+    </datalist>
+    <button type="submit">Apply</button>
+  </form>
+
+  <div class="page-intro">
+    <div>
+      <span class="intro-label">What this answers</span>
+      <span class="intro-body">Which names have thin, wide, or effectively one-sided displayed markets &mdash; the structural room where a second quoter could matter.</span>
+    </div>
+    <div>
+      <span class="intro-label">What good looks like</span>
+      <span class="intro-body">High one-visible-market and single-L1 time with wide spreads flags room; pair it with flow on <code>Opportunity</code> so you don't target structurally weak but dead names.</span>
+    </div>
+  </div>
+
+  <div class="totals quality-totals">
+    <div><span class="totals-label">Underlyings</span><span class="totals-val">{{ "{:,}".format(totals.underlyings) }}</span></div>
+    <div><span class="totals-label">Updates</span><span class="totals-val">{{ "{:,}".format(totals.updates) }}</span></div>
+    <div><span class="totals-label">Active contracts</span><span class="totals-val">{{ "{:,}".format(totals.active_contracts) }}</span></div>
+    <div><span class="totals-label">Observed contract-hours</span><span class="totals-val">{{ "{:,.0f}".format(totals.observed_contract_hours) }}</span></div>
+    <div><span class="totals-label">Two-sided time</span><span class="totals-val">{{ "{:.1%}".format(totals.two_sided_time_pct) if totals.two_sided_time_pct is not none else "" }}</span></div>
+    <div><span class="totals-label">One-visible time</span><span class="totals-val">{{ "{:.1%}".format(totals.one_visible_market_pct) if totals.one_visible_market_pct is not none else "" }}</span></div>
+    <div><span class="totals-label">PMM-sized time</span><span class="totals-val">{{ "{:.1%}".format(totals.pmm_size_given_two_sided_pct) if totals.pmm_size_given_two_sided_pct is not none else "" }}</span></div>
+    <div><span class="totals-label">Avg spread</span><span class="totals-val">{{ "{:,.0f} bps".format(totals.avg_spread_bps) if totals.avg_spread_bps is not none else "" }}</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Underlying ranking</h2>
+    <span class="status-pill">score = availability × thinness × width</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table quality-table">
+      <thead>
+        <tr>
+          <th>Underlying</th>
+          <th class="num">Score</th>
+          <th class="num">Updates</th>
+          <th class="num">Contracts</th>
+          <th class="num">Active</th>
+          <th class="num">Obs hrs</th>
+          <th class="num">Two-sided</th>
+          <th class="num">PMM-sized</th>
+          <th class="num">One-visible</th>
+          <th class="num">Single L1</th>
+          <th class="num">No L2</th>
+          <th class="num">X/locked</th>
+          <th class="num">Avg spr bps</th>
+          <th class="num">Med spr bps</th>
+          <th class="num">P90 spr bps</th>
+          <th class="num">Med min qty</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in summary_rows %}
+        <tr>
+          <td class="symbol-cell">
+            <a class="mono" href="/calibrate?date={{ date_to }}&underlying={{ r.underlying }}">{{ r.underlying }}</a>
+            <span>{{ r.underlying_name }}</span>
+          </td>
+          <td class="num">{{ "{:.1f}".format(r.thin_wide_score) if r.thin_wide_score is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.n_updates) }}</td>
+          <td class="num">{{ "{:,}".format(r.contracts) }}</td>
+          <td class="num">{{ "{:,}".format(r.active_contracts) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.observed_seconds / 3600.0) if r.observed_seconds is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.two_sided_time_pct) if r.two_sided_time_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.pmm_size_given_two_sided_pct) if r.pmm_size_given_two_sided_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.one_visible_market_pct) if r.one_visible_market_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.single_l1_order_pct) if r.single_l1_order_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.no_l2_pct) if r.no_l2_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.2%}".format(r.crossed_locked_time_pct) if r.crossed_locked_time_pct is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.tw_avg_spread_bps) if r.tw_avg_spread_bps is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_spread_bps) if r.median_spread_bps is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.p90_spread_bps) if r.p90_spread_bps is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_min_l1_qty) if r.median_min_l1_qty is not none else "" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Daily heatmap</h2>
+    <div class="metric-bar compact-metric-bar">
+      <label>Metric
+        <select id="quality-metric">
+          <option value="thin_wide_score" selected>Thin/wide score</option>
+          <option value="two_sided_time_pct">Two-sided time</option>
+          <option value="one_visible_market_pct">One-visible time</option>
+          <option value="pmm_size_given_two_sided_pct">PMM-sized time</option>
+          <option value="single_l1_order_pct">Single L1 order</option>
+          <option value="no_l2_pct">No L2</option>
+          <option value="crossed_locked_time_pct">Crossed/locked</option>
+          <option value="tw_avg_spread_bps">Avg spread bps</option>
+          <option value="median_spread_bps">Median spread bps</option>
+          <option value="p90_spread_bps">P90 spread bps</option>
+          <option value="median_min_l1_qty">Median min L1 qty</option>
+          <option value="active_contracts">Active contracts</option>
+        </select>
+      </label>
+      <label class="toggle-field">
+        <input type="checkbox" id="quality-show-text">
+        <span>Numbers</span>
+      </label>
+      <label class="toggle-field">
+        <input type="checkbox" id="quality-hide-etfs">
+        <span>Hide ETFs</span>
+      </label>
+    </div>
+  </div>
+  <div id="quality-heatmap" class="quality-heatmap"></div>
+</section>
+
+<script>
+const DAILY = {{ daily_payload_json | safe }};
+const DATE_FROM = {{ date_from | tojson }};
+const DATE_TO = {{ date_to | tojson }};
+
+const METRIC_LABELS = {
+  thin_wide_score: "Thin/wide score",
+  two_sided_time_pct: "Two-sided time",
+  one_visible_market_pct: "One-visible time",
+  pmm_size_given_two_sided_pct: "PMM-sized time",
+  single_l1_order_pct: "Single L1 order",
+  no_l2_pct: "No L2",
+  crossed_locked_time_pct: "Crossed/locked",
+  tw_avg_spread_bps: "Avg spread bps",
+  median_spread_bps: "Median spread bps",
+  p90_spread_bps: "P90 spread bps",
+  median_min_l1_qty: "Median min L1 qty",
+  active_contracts: "Active contracts",
+};
+
+const PCT_METRICS = new Set([
+  "two_sided_time_pct",
+  "one_visible_market_pct",
+  "pmm_size_given_two_sided_pct",
+  "single_l1_order_pct",
+  "no_l2_pct",
+  "crossed_locked_time_pct",
+]);
+
+function fmtNumber(n) {
+  if (n === null || n === undefined || Number.isNaN(n)) return "";
+  const a = Math.abs(n);
+  if (a >= 1e6) return (n / 1e6).toFixed(1) + "M";
+  if (a >= 1e3) return (n / 1e3).toFixed(1) + "k";
+  if (a >= 100) return n.toFixed(0);
+  if (a >= 10) return n.toFixed(1);
+  return n.toFixed(2);
+}
+
+function fmtMetric(metric, value) {
+  if (value === null || value === undefined || Number.isNaN(value)) return "";
+  if (PCT_METRICS.has(metric)) return (value * 100).toFixed(1) + "%";
+  return fmtNumber(value);
+}
+
+function drawHeatmap() {
+  const metric = document.getElementById("quality-metric").value;
+  const showText = document.getElementById("quality-show-text").checked;
+  const hideEtfs = document.getElementById("quality-hide-etfs").checked;
+  const rawZ = DAILY.metrics[metric] || [];
+  const rawLabels = DAILY.underlying_labels || DAILY.underlyings;
+  const etfFlags = DAILY.underlying_is_etf || [];
+  const keepRows = rawLabels.map((_, idx) => !hideEtfs || !etfFlags[idx]);
+  const z = rawZ.filter((_, idx) => keepRows[idx]);
+  const text = z.map(row => row.map(v => fmtMetric(metric, v)));
+  const label = METRIC_LABELS[metric] || metric;
+  const yLabels = rawLabels.filter((_, idx) => keepRows[idx]);
+  const height = Math.max(430, yLabels.length * 24 + 150);
+
+  const trace = {
+    type: "heatmap",
+    z: z,
+    x: DAILY.buckets,
+    y: yLabels,
+    colorscale: "Viridis",
+    text: text,
+    texttemplate: showText ? "%{text}" : "",
+    textfont: { size: 10, color: "#fff" },
+    hovertemplate: "<b>%{y}</b> · %{x}<br>" + label + ": <b>%{text}</b><extra></extra>",
+    xgap: 1,
+    ygap: 1,
+  };
+
+  const layout = {
+    height: height,
+    paper_bgcolor: "#161b22",
+    plot_bgcolor: "#161b22",
+    font: { color: "#e6edf3", family: "ui-monospace, Menlo, monospace", size: 11 },
+    margin: { l: 70, r: 30, t: 14, b: 80 },
+    xaxis: { tickangle: -45, automargin: true, type: "category" },
+    yaxis: { autorange: "reversed", automargin: true, type: "category" },
+  };
+
+  Plotly.react("quality-heatmap", [trace], layout, { displayModeBar: false, responsive: true });
+}
+
+document.getElementById("quality-metric").addEventListener("change", drawHeatmap);
+const showTextToggle = document.getElementById("quality-show-text");
+const hideEtfsToggle = document.getElementById("quality-hide-etfs");
+function selectedDateWindowDays() {
+  const start = Date.parse(`${DATE_FROM}T00:00:00Z`);
+  const end = Date.parse(`${DATE_TO}T00:00:00Z`);
+  if (Number.isNaN(start) || Number.isNaN(end)) return (DAILY.buckets || []).length;
+  return Math.floor((end - start) / 86400000) + 1;
+}
+showTextToggle.checked = selectedDateWindowDays() <= 30;
+showTextToggle.addEventListener("change", drawHeatmap);
+hideEtfsToggle.addEventListener("change", drawHeatmap);
+drawHeatmap();
+</script>
+{% endblock %}

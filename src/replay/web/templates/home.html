@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <h1>Sanzan / Replay</h1>
+  <p class="muted">
+    Diligence workbench for the OSE single-stock-options (SSO) market-making opportunity.
+    Each page answers one question in the go/no-go funnel. Read-only over the normalized JPX/OSE dataset.
+  </p>
+</section>
+
+<div class="verdict caution">
+  <div class="verdict-label">Current answer</div>
+  <div class="verdict-headline">Proceed only as a 10-name, risk-throttled subsidy strategy &mdash; not yet a capital commitment.</div>
+  <p>
+    The structural opportunity is real (weak/wide displayed markets, genuine flow, plausible PMM coverage),
+    but passive fills are adversely selected in several high-wallet names, displayed mids are largely Optiver's
+    risk-transfer marks, and stock delta-hedges are margin-<em>additive</em> at JSCC &mdash; so capital is heavier
+    than the March 2026 proposal assumed.
+  </p>
+  <p>
+    <strong>Start here:</strong> <a href="/report">Business Report</a> holds the live verdict, capital, and subsidy
+    economics. <a href="/decision">Decision</a> is the per-name shortlist behind it.
+  </p>
+</div>
+
+<section class="card funnel-step">
+  <div class="panel-header">
+    <h2><span class="step-num">0</span> Business decision <span class="step-q">&mdash; is this worth pursuing, and at what size?</span></h2>
+    <span class="status-pill">start here</span>
+  </div>
+  <ul class="funnel-links">
+    <li><a href="/report">Report</a> <span class="desc">&mdash; living verdict: capital, MMP stress, subsidy yield on committed capital, what changed since the proposal.</span></li>
+    <li><a href="/decision">Decision</a> <span class="desc">&mdash; combined per-name shortlist: opportunity + markout + PMM feasibility + evidence, with a go/no-go map.</span></li>
+  </ul>
+</section>
+
+<section class="card funnel-step">
+  <div class="panel-header">
+    <h2><span class="step-num">1</span> Is there flow and wallet? <span class="step-q">&mdash; which names have persistent, monetizable customer flow?</span></h2>
+  </div>
+  <ul class="funnel-links">
+    <li><a href="/volume">Volume</a> <span class="desc">&mdash; aggressor-signed trade flow by name, day, and month; ex-ETF vs ETF split.</span></li>
+    <li><a href="/opportunity">Opportunity</a> <span class="desc">&mdash; rank names by quote weakness, flow, estimated spread wallet, persistence, and breadth.</span></li>
+  </ul>
+</section>
+
+<section class="card funnel-step">
+  <div class="panel-header">
+    <h2><span class="step-num">2</span> Is the displayed market weak enough to matter? <span class="step-q">&mdash; where is the book thin, wide, or one-sided?</span></h2>
+  </div>
+  <ul class="funnel-links">
+    <li><a href="/market-quality">Market Quality</a> <span class="desc">&mdash; time-weighted two-sided/one-visible time, PMM-sized depth, and spread width by name and day.</span></li>
+  </ul>
+</section>
+
+<section class="card funnel-step">
+  <div class="panel-header">
+    <h2><span class="step-num">3</span> Can we monetize without toxic fills? <span class="step-q">&mdash; would passive quotes have made money after the trade?</span></h2>
+  </div>
+  <ul class="funnel-links">
+    <li><a href="/markout">Markouts</a> <span class="desc">&mdash; passive liquidity-provider markout at fixed horizons, decomposed by name/moneyness/size/side.</span></li>
+    <li><a href="/reference">Reference</a> <span class="desc">&mdash; non-circular realized-vol anchor vs displayed near-ATM IV, plus a quote-trust score.</span></li>
+    <li><a href="/marking">Marking</a> <span class="desc">&mdash; displayed mid IVs vs same-day fitted smiles; clean residual candidate queue.</span></li>
+  </ul>
+</section>
+
+<section class="card funnel-step">
+  <div class="panel-header">
+    <h2><span class="step-num">4</span> Can we meet obligations and afford the capital? <span class="step-q">&mdash; PMM quoting cost and JSCC margin.</span></h2>
+  </div>
+  <ul class="funnel-links">
+    <li><a href="/pmm">PMM</a> <span class="desc">&mdash; whether existing PMM-sized clean quote time makes the 70% obligation plausible per name.</span></li>
+    <li><a href="/pmm-margin">PMM Margin</a> <span class="desc">&mdash; JSCC VaR margin per required quote and the capital needed to hold a quoting book.</span></li>
+  </ul>
+</section>
+
+<section class="card funnel-step">
+  <div class="panel-header">
+    <h2><span class="step-num">5</span> Bottom-up proof and audit <span class="step-q">&mdash; would one name actually have worked, tick by tick?</span></h2>
+  </div>
+  <ul class="funnel-links">
+    <li><a href="/pilot">Pilot</a> <span class="desc">&mdash; one-name tape-replay MM sim with inventory, option risk, and additive stock-hedge IM proxy. Exports OpenGamma CSV.</span></li>
+    <li><a href="/calibrate">Calibrate</a> <span class="desc">&mdash; fit and replay historical SVI/SSVI volatility smiles from as-of book snapshots.</span></li>
+    <li><a href="/replay">Replay</a> <span class="desc">&mdash; pick a date / underlying / contract and chart the day's bid/ask against the underlying. Final audit view.</span></li>
+  </ul>
+</section>
+{% endblock %}

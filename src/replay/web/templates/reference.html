@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}Reference Marks · Sanzan Replay{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Reference Marks v0</h1>
+  <p class="muted">
+    Non-circular realized-volatility anchor versus displayed near-ATM option IV. This is a starting reservation-mark diagnostic, not a final smile model.
+  </p>
+
+  <form method="get" class="filter-bar">
+    <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <label>Right
+      <select name="right">
+        <option value="" {% if not right %}selected{% endif %}>Both</option>
+        <option value="C" {% if right == 'C' %}selected{% endif %}>Calls</option>
+        <option value="P" {% if right == 'P' %}selected{% endif %}>Puts</option>
+      </select>
+    </label>
+    <label>Stale cap
+      <select name="stale_cap_s">
+        {% for opt in stale_cap_options %}
+          <option value="{{ opt }}" {% if stale_cap_s == opt %}selected{% endif %}>{{ opt }}s</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Min quote
+      <input type="number" name="min_quote_s" min="1" max="3600" value="{{ min_quote_s }}">
+    </label>
+    <label>RV sample
+      <input type="number" name="sample_s" min="1" max="1800" value="{{ sample_s }}">
+    </label>
+    <label>RV premium
+      <input type="number" name="risk_premium_mult" min="0.50" max="2.50" step="0.05" value="{{ '%.2f'|format(risk_premium_mult) }}">
+    </label>
+    <label>Markout
+      <input type="number" name="markout_horizon_s" min="1" max="86400" value="{{ markout_horizon_s }}">
+    </label>
+    <label class="grow">Underlyings
+      <input type="text" name="underlyings" value="{{ underlyings_selected | join(',') }}"
+             list="reference-underlying-options" placeholder="blank = default focus list">
+    </label>
+    <datalist id="reference-underlying-options">
+      {% for opt in underlying_options %}
+        <option value="{{ opt.symbol }}">{{ opt.label }}</option>
+      {% endfor %}
+    </datalist>
+    <div class="filter-check">
+      <input type="hidden" name="hide_etfs" value="0">
+      <label>
+        <input type="checkbox" name="hide_etfs" value="1" {% if hide_etfs %}checked{% endif %}>
+        Hide ETFs
+      </label>
+    </div>
+    <div class="filter-check">
+      <input type="hidden" name="include_markouts" value="0">
+      <label>
+        <input type="checkbox" name="include_markouts" value="1" {% if include_markouts %}checked{% endif %}>
+        Test markouts
+      </label>
+    </div>
+    <button type="submit">Apply</button>
+  </form>
+
+  <div class="totals quality-totals">
+    <div><span class="totals-label">Underlyings</span><span class="totals-val">{{ "{:,}".format(totals.underlyings) }}</span></div>
+    <div><span class="totals-label">With ATM IV</span><span class="totals-val">{{ "{:,}".format(totals.with_atm_iv) }}</span></div>
+    <div><span class="totals-label">RV days</span><span class="totals-val">{{ "{:,}".format(rv_days) }}</span></div>
+    <div><span class="totals-label">ATM days</span><span class="totals-val">{{ "{:,}".format(atm_days) }}</span></div>
+    <div><span class="totals-label">Avg RV</span><span class="totals-val">{{ "{:.1%}".format(totals.avg_realized_vol) if totals.avg_realized_vol is not none else "" }}</span></div>
+    <div><span class="totals-label">Avg ATM IV</span><span class="totals-val">{{ "{:.1%}".format(totals.avg_observed_atm_iv) if totals.avg_observed_atm_iv is not none else "" }}</span></div>
+    <div><span class="totals-label">Avg ref IV</span><span class="totals-val">{{ "{:.1%}".format(totals.avg_reference_iv) if totals.avg_reference_iv is not none else "" }}</span></div>
+    <div><span class="totals-label">Avg gap</span><span class="totals-val">{{ "{:+.1f}".format(totals.avg_gap_vol_pts) if totals.avg_gap_vol_pts is not none else "" }}</span></div>
+    <div><span class="totals-label">Low trust</span><span class="totals-val">{{ "{:,}".format(totals.low_trust_names) }}</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Reference Gap Markouts</h2>
+    <span class="status-pill">optional · observed pre-trade IV versus reference IV</span>
+  </div>
+  {% if not include_markouts %}
+    <p class="muted">Enable Test markouts to bucket passive LP markout by observed-IV gap to the RV anchor.</p>
+  {% else %}
+    <div class="table-scroll">
+      <table class="data-table opportunity-table">
+        <thead>
+          <tr>
+            <th>Gap bucket</th>
+            <th class="num">Valid</th>
+            <th class="num">Qty</th>
+            <th class="num">Avg gap</th>
+            <th class="num">Pre IV</th>
+            <th class="num">Ref IV</th>
+            <th class="num">Spread cap</th>
+            <th class="num">LP markout</th>
+            <th class="num">Retained</th>
+            <th class="num">Win</th>
+            <th class="num">Trust</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for r in gap_summary_rows %}
+          <tr>
+            <td>{{ r.bucket }}</td>
+            <td class="num">{{ "{:,}".format(r.valid_markouts) }}</td>
+            <td class="num">{{ "{:,.0f}".format(r.qty) }}</td>
+            <td class="num">{{ "{:+.1f}".format(r.avg_reference_gap_vol_pts) if r.avg_reference_gap_vol_pts is not none else "" }}</td>
+            <td class="num">{{ "{:.1%}".format(r.avg_pre_mid_iv) if r.avg_pre_mid_iv is not none else "" }}</td>
+            <td class="num">{{ "{:.1%}".format(r.avg_reference_iv) if r.avg_reference_iv is not none else "" }}</td>
+            <td class="num">{{ "{:+.2f}".format(r.avg_spread_capture) if r.avg_spread_capture is not none else "" }}</td>
+            <td class="num score-cell">{{ "{:+.2f}".format(r.avg_lp_markout) if r.avg_lp_markout is not none else "" }}</td>
+            <td class="num">{{ "{:.1%}".format(r.avg_spread_retention_pct) if r.avg_spread_retention_pct is not none else "" }}</td>
+            <td class="num">{{ "{:.1%}".format(r.win_rate) if r.win_rate is not none else "" }}</td>
+            <td class="num">{{ "{:.1f}".format(r.avg_quote_trust_score) if r.avg_quote_trust_score is not none else "" }}</td>
+          </tr>
+        {% endfor %}
+        {% if not gap_summary_rows %}
+          <tr><td colspan="11" class="muted">No matched markouts for the selected filters.</td></tr>
+        {% endif %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Reference Table</h2>
+    <span class="status-pill">reference IV = median realized vol × RV premium</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th>Underlying</th>
+          <th>Reference bucket</th>
+          <th>Trust</th>
+          <th class="num">Trust score</th>
+          <th class="num">Observed ATM IV</th>
+          <th class="num">Ref IV</th>
+          <th class="num">Median RV</th>
+          <th class="num">Gap</th>
+          <th class="num">IV/ref</th>
+          <th class="num">ATM quote hrs</th>
+          <th class="num">ATM pts</th>
+          <th class="num">Forward OK</th>
+          <th class="num">Two-sided</th>
+          <th class="num">One-visible</th>
+          <th class="num">Med spread</th>
+          <th class="num">Trades</th>
+          <th>Links</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td class="symbol-cell"><span class="mono">{{ r.underlying }}</span><span>{{ r.underlying_name }}</span></td>
+          <td>
+            <span class="status-pill {% if 'cheap' in r.reference_bucket|lower %}status-ok{% elif 'rich' in r.reference_bucket|lower %}status-warning{% endif %}">
+              {{ r.reference_bucket }}
+            </span>
+          </td>
+          <td>{{ r.trust_bucket }}</td>
+          <td class="num score-cell">{{ "{:.1f}".format(r.quote_trust_score) if r.quote_trust_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.observed_atm_iv) if r.observed_atm_iv is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.reference_iv_v0) if r.reference_iv_v0 is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.median_realized_vol) if r.median_realized_vol is not none else "" }}</td>
+          <td class="num">{{ "{:+.1f}".format(r.market_reference_gap_vol_pts) if r.market_reference_gap_vol_pts is not none else "" }}</td>
+          <td class="num">{{ "{:.2f}".format(r.iv_to_reference) if r.iv_to_reference is not none else "" }}</td>
+          <td class="num">{{ "{:,.1f}".format(r.atm_quote_seconds / 3600.0) if r.atm_quote_seconds is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.atm_points | int) if r.atm_points is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.forward_reliable_pct) if r.forward_reliable_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.two_sided_time_pct) if r.two_sided_time_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.one_visible_market_pct) if r.one_visible_market_pct is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_spread_bps) if r.median_spread_bps is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.trades | int) if r.trades is not none else "" }}</td>
+          <td>
+            <div class="row-links">
+              <a href="/decision?date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&underlyings={{ r.underlying }}">Decision</a>
+              <a href="/markout?date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&underlyings={{ r.underlying }}">Markout</a>
+              <a href="/marking?underlying={{ r.underlying }}&date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&min_quote_s={{ min_quote_s }}&include_adjusted=0">Marking</a>
+              <a href="/calibrate?date={{ date_to }}&underlying={{ r.underlying }}">Calibrate</a>
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,269 @@
+{% extends "base.html" %}
+{% block title %}Opportunity Detail · {{ underlying }} · Sanzan Replay{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="panel-header">
+    <div>
+      <h1>Opportunity Detail · {{ underlying_label }}</h1>
+      <p class="muted">
+        Contract-level scorecard across expiries, rights, strikes, displayed quote quality, and observed flow.
+      </p>
+    </div>
+    <a class="status-pill" href="{{ ranking_href }}">Back to ranking</a>
+  </div>
+
+  <form method="get" class="filter-bar">
+    <label>Underlying
+      <input type="text" name="underlying" value="{{ underlying }}" required>
+    </label>
+    <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <label>Right
+      <select name="right">
+        <option value="" {% if not right %}selected{% endif %}>Both</option>
+        <option value="C" {% if right == 'C' %}selected{% endif %}>Calls</option>
+        <option value="P" {% if right == 'P' %}selected{% endif %}>Puts</option>
+      </select>
+    </label>
+    <label>Stale cap
+      <select name="stale_cap_s">
+        {% for opt in stale_cap_options %}
+          <option value="{{ opt }}" {% if stale_cap_s == opt %}selected{% endif %}>{{ opt }}s</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Apply</button>
+  </form>
+
+  <div class="totals quality-totals">
+    <div><span class="totals-label">Contracts</span><span class="totals-val">{{ "{:,}".format(totals.contracts) }}</span></div>
+    <div><span class="totals-label">Expiries</span><span class="totals-val">{{ "{:,}".format(totals.expiries) }}</span></div>
+    <div><span class="totals-label">Traded contracts</span><span class="totals-val">{{ "{:,}".format(totals.traded_contracts) }}</span></div>
+    <div><span class="totals-label">Trades</span><span class="totals-val">{{ "{:,}".format(totals.trades) }}</span></div>
+    <div><span class="totals-label">Qty</span><span class="totals-val">{{ "{:,.0f}".format(totals.qty) }}</span></div>
+    <div><span class="totals-label">Notional JPY</span><span class="totals-val">{{ "{:,.0f}".format(totals.notional_jpy) }}</span></div>
+    <div><span class="totals-label">Est spread wallet</span><span class="totals-val">{{ "{:,.0f}".format(totals.est_spread_wallet_jpy) }}</span></div>
+    <div><span class="totals-label">Window avg spot</span><span class="totals-val">{{ "{:,.2f}".format(totals.avg_spot) if totals.avg_spot is not none else "" }}</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Expiry ranking</h2>
+    <span class="status-pill">weighted by observed quote time</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th>Expiry</th>
+          <th class="num">Score</th>
+          <th class="num">Quote</th>
+          <th class="num">Contracts</th>
+          <th class="num">Active</th>
+          <th class="num">Traded</th>
+          <th class="num">ATM</th>
+          <th class="num">Trades</th>
+          <th class="num">Qty</th>
+          <th class="num">Notional JPY</th>
+          <th class="num">Est wallet</th>
+          <th class="num">Two-sided</th>
+          <th class="num">One-visible</th>
+          <th class="num">PMM-sized</th>
+          <th class="num">Med spr bps</th>
+          <th class="num">Med min qty</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in expiry_rows %}
+        <tr>
+          <td class="mono">{{ r.expiry }}</td>
+          <td class="num score-cell">{{ "{:.1f}".format(r.opportunity_score) if r.opportunity_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1f}".format(r.quote_score) if r.quote_score is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.contracts | int) }}</td>
+          <td class="num">{{ "{:,}".format(r.active_contracts | int) }}</td>
+          <td class="num">{{ "{:,}".format(r.traded_contracts | int) }}</td>
+          <td class="num">{{ "{:,}".format(r.atm_contracts | int) }}</td>
+          <td class="num">{{ "{:,}".format(r.trades | int) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.notional_jpy) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.est_spread_wallet_jpy) }}</td>
+          <td class="num">{{ "{:.1%}".format(r.two_sided_time_pct) if r.two_sided_time_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.one_visible_market_pct) if r.one_visible_market_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.pmm_size_given_two_sided_pct) if r.pmm_size_given_two_sided_pct is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_spread_bps) if r.median_spread_bps is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_min_l1_qty) if r.median_min_l1_qty is not none else "" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Contract map</h2>
+    <span class="status-pill">x = strike versus matched quote/trade-period spot, size = trade qty</span>
+  </div>
+  <div id="contract-map" class="contract-map"></div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Contract ranking</h2>
+    <span class="status-pill">score = 45% quote + 30% activity + 25% wallet</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table contract-table">
+      <thead>
+        <tr>
+          <th class="num">Rank</th>
+          <th>Contract</th>
+          <th class="num">Score</th>
+          <th class="num">Quote</th>
+          <th class="num">Activity</th>
+          <th class="num">Wallet</th>
+          <th class="num">Mny</th>
+          <th class="num">Spot ref</th>
+          <th>Bucket</th>
+          <th class="num">Est wallet</th>
+          <th class="num">Trades</th>
+          <th class="num">Qty</th>
+          <th class="num">Notional JPY</th>
+          <th class="num">VWAP</th>
+          <th class="num">Quote days</th>
+          <th class="num">Trade days</th>
+          <th class="num">Two-sided</th>
+          <th class="num">One-visible</th>
+          <th class="num">PMM-sized</th>
+          <th class="num">No L2</th>
+          <th class="num">Med spr bps</th>
+          <th class="num">Med spr JPY/ct</th>
+          <th class="num">Med min qty</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in contract_rows %}
+        <tr>
+          <td class="num">{{ r.rank }}</td>
+          <td class="symbol-cell">
+            <span class="mono">{{ r.expiry }} {{ r.right }} {{ "%g"|format(r.strike) }}</span>
+            <span>{{ r.board }} · {{ r.option_symbol }}</span>
+            <div class="row-links">
+              <a href="/replay?date={{ date_to }}&underlying={{ underlying }}&expiry={{ r.expiry }}&right={{ r.right }}&strike={{ '%g'|format(r.strike) }}&board={{ r.board }}">Replay</a>
+              <a href="/marking?underlying={{ underlying }}&date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&stale_cap_s={{ stale_cap_s }}">Marking</a>
+              <a href="/calibrate?date={{ date_to }}&underlying={{ underlying }}">Calibrate</a>
+            </div>
+          </td>
+          <td class="num score-cell">{{ "{:.1f}".format(r.opportunity_score) if r.opportunity_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1f}".format(r.quote_score) if r.quote_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1f}".format(r.activity_score) if r.activity_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1f}".format(r.wallet_score) if r.wallet_score is not none else "" }}</td>
+          <td class="num">{{ "{:+.1f}%".format(r.moneyness_pct) if r.moneyness_pct is not none else "" }}</td>
+          <td class="num">{{ "{:,.1f}".format(r.spot_for_moneyness) if r.spot_for_moneyness is not none else "" }}</td>
+          <td>{{ r.moneyness_bucket }} {{ r.distance_bucket }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.est_spread_wallet_jpy) if r.est_spread_wallet_jpy is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.trades | int) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.notional_jpy) }}</td>
+          <td class="num">{{ "{:,.2f}".format(r.vwap) if r.vwap else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.quote_days | int) if r.quote_days is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.active_trade_days | int) }}</td>
+          <td class="num">{{ "{:.1%}".format(r.two_sided_time_pct) if r.two_sided_time_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.one_visible_market_pct) if r.one_visible_market_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.pmm_size_given_two_sided_pct) if r.pmm_size_given_two_sided_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.no_l2_pct) if r.no_l2_pct is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_spread_bps) if r.median_spread_bps is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.spread_value_per_contract_jpy) if r.spread_value_per_contract_jpy is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_min_l1_qty) if r.median_min_l1_qty is not none else "" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+const ROWS = {{ rows_json | safe }};
+
+function fmtJpy(n) {
+  if (n === null || n === undefined || Number.isNaN(n)) return "";
+  const a = Math.abs(n);
+  if (a >= 1e12) return (n / 1e12).toFixed(1) + "T";
+  if (a >= 1e9) return (n / 1e9).toFixed(1) + "B";
+  if (a >= 1e6) return (n / 1e6).toFixed(1) + "M";
+  if (a >= 1e3) return (n / 1e3).toFixed(1) + "k";
+  return Math.round(n).toString();
+}
+
+function drawContractMap() {
+  const host = document.getElementById("contract-map");
+  if (!ROWS.length) {
+    host.innerHTML = "<p class=\"muted\">No contracts for the selected filters.</p>";
+    return;
+  }
+
+  const rows = ROWS.filter(r => r.moneyness_pct !== null && r.moneyness_pct !== undefined);
+  const markerSizes = rows.map(r => Math.max(7, Math.min(34, 7 + Math.log1p(r.qty || 0) * 4)));
+  const customdata = rows.map(r => [
+    r.contract_label,
+    (r.opportunity_score || 0).toFixed(1),
+    (r.quote_score || 0).toFixed(1),
+    Number(r.spot_for_moneyness || 0).toLocaleString(undefined, { maximumFractionDigits: 1 }),
+    (r.trades || 0).toLocaleString(),
+    (r.qty || 0).toLocaleString(),
+    fmtJpy(r.est_spread_wallet_jpy || 0),
+    r.moneyness_bucket + " " + r.distance_bucket,
+  ]);
+
+  const trace = {
+    type: "scatter",
+    mode: "markers",
+    x: rows.map(r => r.moneyness_pct),
+    y: rows.map(r => r.expiry),
+    customdata: customdata,
+    marker: {
+      size: markerSizes,
+      symbol: rows.map(r => r.right === "C" ? "triangle-up" : "triangle-down"),
+      color: rows.map(r => r.opportunity_score || 0),
+      colorscale: "Viridis",
+      showscale: true,
+      colorbar: { title: "Score" },
+      line: { color: "#0d1117", width: 1 },
+      opacity: 0.86,
+    },
+    hovertemplate:
+      "<b>%{customdata[0]}</b><br>" +
+      "Score: <b>%{customdata[1]}</b><br>" +
+      "Quote: %{customdata[2]} · %{customdata[7]}<br>" +
+      "Moneyness: %{x:+.1f}% vs spot %{customdata[3]}<br>" +
+      "Trades: %{customdata[4]} · Qty: %{customdata[5]}<br>" +
+      "Est wallet: %{customdata[6]} JPY<extra></extra>",
+  };
+
+  const layout = {
+    height: Math.max(480, [...new Set(rows.map(r => r.expiry))].length * 48 + 150),
+    paper_bgcolor: "#161b22",
+    plot_bgcolor: "#161b22",
+    font: { color: "#e6edf3", family: "ui-monospace, Menlo, monospace", size: 11 },
+    margin: { l: 82, r: 58, t: 18, b: 62 },
+    xaxis: {
+      title: "Strike vs matched spot (%)",
+      gridcolor: "#30363d",
+      zerolinecolor: "#d29922",
+      zerolinewidth: 2,
+    },
+    yaxis: {
+      title: "Expiry",
+      type: "category",
+      autorange: "reversed",
+      gridcolor: "#30363d",
+    },
+  };
+
+  Plotly.react(host, [trace], layout, { displayModeBar: false, responsive: true });
+}
+
+drawContractMap();
+</script>
+{% endblock %}

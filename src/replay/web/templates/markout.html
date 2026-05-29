@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+{% block title %}Trade Markouts · Sanzan Replay{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Trade Markouts</h1>
+  <p class="muted">
+    Passive liquidity-provider markout from the displayed option mid. Positive LP markout means the fill price was favorable versus the later mid.
+  </p>
+
+  <form method="get" class="filter-bar">
+    <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <label>Right
+      <select name="right">
+        <option value="" {% if not right %}selected{% endif %}>Both</option>
+        <option value="C" {% if right == 'C' %}selected{% endif %}>Calls</option>
+        <option value="P" {% if right == 'P' %}selected{% endif %}>Puts</option>
+      </select>
+    </label>
+    <label>Horizon
+      <select name="horizon_s">
+        {% for opt in horizon_options %}
+          <option value="{{ opt }}" {% if horizon_s == opt %}selected{% endif %}>{{ opt }}s</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Min bucket
+      <input type="number" name="min_bucket_markouts" value="{{ min_bucket_markouts }}" min="1" max="500" step="1">
+    </label>
+    <label class="grow">Underlyings
+      <input type="text" name="underlyings" value="{{ underlyings_selected | join(',') }}"
+             list="markout-underlying-options" placeholder="blank = all, e.g. 9984,7974,8306">
+    </label>
+    <datalist id="markout-underlying-options">
+      {% for opt in underlying_options %}
+        <option value="{{ opt.symbol }}">{{ opt.label }}</option>
+      {% endfor %}
+    </datalist>
+    <div class="filter-check">
+      <input type="hidden" name="hide_etfs" value="0">
+      <label>
+        <input type="checkbox" name="hide_etfs" value="1" {% if hide_etfs %}checked{% endif %}>
+        Hide ETFs
+      </label>
+    </div>
+    <button type="submit">Apply</button>
+  </form>
+
+  <div class="page-intro">
+    <div>
+      <span class="intro-label">What this answers</span>
+      <span class="intro-body">If we had passively provided the displayed bid/offer, did the fill make or lose money against the later mid &mdash; i.e. is the quoted spread real edge or just adverse selection?</span>
+    </div>
+    <div>
+      <span class="intro-label">What good looks like</span>
+      <span class="intro-body">Positive LP markout with high spread retained and win rate above 50%, consistent across names rather than driven by a few. Units are option price points.</span>
+    </div>
+  </div>
+
+  <div class="totals quality-totals">
+    <div><span class="totals-label">Trades</span><span class="totals-val">{{ "{:,}".format(totals.trades) }}</span></div>
+    <div><span class="totals-label">Qty</span><span class="totals-val">{{ "{:,.0f}".format(totals.qty) }}</span></div>
+    <div><span class="totals-label">Notional JPY</span><span class="totals-val">{{ "{:,.0f}".format(totals.notional_jpy) }}</span></div>
+    <div><span class="totals-label">Valid markouts</span><span class="totals-val">{{ "{:,}".format(totals.valid_markouts) }}</span></div>
+    <div><span class="totals-label">Avg spread capture</span><span class="totals-val">{{ "{:+.2f}".format(totals.avg_spread_capture) if totals.avg_spread_capture is not none else "" }}</span></div>
+    <div><span class="totals-label">Avg LP markout</span><span class="totals-val">{{ "{:+.2f}".format(totals.avg_lp_markout) if totals.avg_lp_markout is not none else "" }}</span></div>
+    <div><span class="totals-label">Spread retained</span><span class="totals-val">{{ "{:.1%}".format(totals.avg_spread_retention_pct) if totals.avg_spread_retention_pct is not none else "" }}</span></div>
+    <div><span class="totals-label">Win rate</span><span class="totals-val">{{ "{:.1%}".format(totals.win_rate) if totals.win_rate is not none else "" }}</span></div>
+  </div>
+</section>
+
+{% if totals.avg_lp_markout is not none %}
+<div class="verdict {{ 'caution' if totals.avg_lp_markout >= 0 else 'stop' }}">
+  <div class="verdict-label">Read at the {{ horizon_s }}s horizon</div>
+  <div class="verdict-headline">
+    {% if totals.avg_lp_markout >= 0 %}Aggregate passive markout is positive ({{ "{:+.2f}".format(totals.avg_lp_markout) }} pts) &mdash; but it is an average{% else %}Aggregate passive fills lose value ({{ "{:+.2f}".format(totals.avg_lp_markout) }} pts) at this horizon{% endif %}.
+  </div>
+  <p>
+    Spread captured up front is {{ "{:+.2f}".format(totals.avg_spread_capture) if totals.avg_spread_capture is not none else "n/a" }} pts;
+    {{ "{:.0%}".format(totals.avg_spread_retention_pct) if totals.avg_spread_retention_pct is not none else "n/a" }} is retained after the move,
+    win rate {{ "{:.0%}".format(totals.win_rate) if totals.win_rate is not none else "n/a" }}.
+    A positive headline can still hide toxic names &mdash; sort the Underlying Summary by LP markout and check the decomposition.
+  </p>
+</div>
+{% endif %}
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Horizon Summary</h2>
+    <span class="status-pill">option price points, quantity weighted</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th class="num">Horizon</th>
+          <th class="num">Valid</th>
+          <th class="num">Qty</th>
+          <th class="num">Spread capture</th>
+          <th class="num">LP markout</th>
+          <th class="num">Mid move</th>
+          <th class="num">Retained</th>
+          <th class="num">Win rate</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in horizon_rows %}
+        <tr>
+          <td class="num">{{ "{:,}".format(r.horizon_s) }}s</td>
+          <td class="num">{{ "{:,}".format(r.valid_markouts) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty) }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.avg_spread_capture) if r.avg_spread_capture is not none else "" }}</td>
+          <td class="num score-cell">{{ "{:+.2f}".format(r.avg_lp_markout) if r.avg_lp_markout is not none else "" }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.avg_lp_mid_move) if r.avg_lp_mid_move is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.avg_spread_retention_pct) if r.avg_spread_retention_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.win_rate) if r.win_rate is not none else "" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Markout Decomposition</h2>
+    <span class="status-pill">selected horizon · buckets sorted worst first</span>
+  </div>
+  <div class="markout-decomp-grid">
+    {% for dimension, bucket_rows in decomposition.items() %}
+      <div class="decomp-panel">
+        <h3>{{ dimension.replace('_', ' ') }}</h3>
+        <div class="table-scroll">
+          <table class="data-table opportunity-table">
+            <thead>
+              <tr>
+                <th>Bucket</th>
+                <th class="num">Valid</th>
+                <th class="num">LP markout</th>
+                <th class="num">Spread cap</th>
+                <th class="num">Retained</th>
+                <th class="num">Win</th>
+                <th class="num">Qty</th>
+              </tr>
+            </thead>
+            <tbody>
+            {% for r in bucket_rows[:8] %}
+              <tr>
+                <td>{{ r.bucket }}</td>
+                <td class="num">{{ "{:,}".format(r.valid_markouts) }}</td>
+                <td class="num score-cell">{{ "{:+.2f}".format(r.avg_lp_markout) if r.avg_lp_markout is not none else "" }}</td>
+                <td class="num">{{ "{:+.2f}".format(r.avg_spread_capture) if r.avg_spread_capture is not none else "" }}</td>
+                <td class="num">{{ "{:.1%}".format(r.avg_spread_retention_pct) if r.avg_spread_retention_pct is not none else "" }}</td>
+                <td class="num">{{ "{:.1%}".format(r.win_rate) if r.win_rate is not none else "" }}</td>
+                <td class="num">{{ "{:,.0f}".format(r.qty) }}</td>
+              </tr>
+            {% endfor %}
+            {% if not bucket_rows %}
+              <tr><td colspan="7" class="muted">No bucket has enough matched markouts.</td></tr>
+            {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Underlying Summary</h2>
+    <span class="status-pill">score rewards positive LP markout versus captured spread</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th>Underlying</th>
+          <th class="num">Score</th>
+          <th class="num">Trades</th>
+          <th class="num">Valid</th>
+          <th class="num">Qty</th>
+          <th class="num">Notional JPY</th>
+          <th class="num">Spread capture</th>
+          <th class="num">LP markout</th>
+          <th class="num">Mid move</th>
+          <th class="num">Retained</th>
+          <th class="num">Win rate</th>
+          <th class="num">Stock move to LP</th>
+          <th>Links</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td class="symbol-cell"><span class="mono">{{ r.underlying }}</span><span>{{ r.underlying_name }}</span></td>
+          <td class="num score-cell">{{ "{:.1f}".format(r.markout_score) if r.markout_score is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.trades) }}</td>
+          <td class="num">{{ "{:,}".format(r.valid_markouts) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.notional_jpy) }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.avg_spread_capture) if r.avg_spread_capture is not none else "" }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.avg_lp_markout) if r.avg_lp_markout is not none else "" }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.avg_lp_mid_move) if r.avg_lp_mid_move is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.avg_spread_retention_pct) if r.avg_spread_retention_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.win_rate) if r.win_rate is not none else "" }}</td>
+          <td class="num">{{ "{:+.1f} bps".format(r.avg_lp_underlying_direction_bps) if r.avg_lp_underlying_direction_bps is not none else "" }}</td>
+          <td>
+            <div class="row-links">
+              <a href="/decision?date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&underlyings={{ r.underlying }}&markout_horizon_s={{ horizon_s }}">Decision</a>
+              <a href="/opportunity/detail?underlying={{ r.underlying }}&date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}">Opportunity</a>
+              <a href="/marking?underlying={{ r.underlying }}&date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}">Marking</a>
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Worst Matched Fills</h2>
+    <span class="status-pill">selected horizon, LP perspective</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table contract-table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Underlying</th>
+          <th>Contract</th>
+          <th>Side</th>
+          <th class="num">Price</th>
+          <th class="num">Qty</th>
+          <th class="num">Pre mid</th>
+          <th class="num">Post mid</th>
+          <th class="num">Spread cap</th>
+          <th class="num">LP markout</th>
+          <th class="num">Stock move to LP</th>
+          <th class="num">Mny</th>
+          <th>Bucket</th>
+          <th class="num">Spread bps</th>
+          <th>Links</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in detail_rows %}
+        <tr>
+          <td class="mono">{{ r.trade_date }}</td>
+          <td class="symbol-cell"><span class="mono">{{ r.underlying }}</span><span>{{ r.underlying_label }}</span></td>
+          <td class="symbol-cell">
+            <span class="mono">{{ r.expiry }} {{ r.opt_right }} {{ "%g"|format(r.strike) }}</span>
+            <span>{{ r.board }} · {{ r.option_symbol }}</span>
+          </td>
+          <td>{{ "LP sold" if r.side == "S" else "LP bought" }}</td>
+          <td class="num">{{ "{:.2f}".format(r.price) if r.price is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty) if r.qty is not none else "" }}</td>
+          <td class="num">{{ "{:.2f}".format(r.pre_mid) if r.pre_mid is not none else "" }}</td>
+          <td class="num">{{ "{:.2f}".format(r.post_mid) if r.post_mid is not none else "" }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.spread_capture) if r.spread_capture is not none else "" }}</td>
+          <td class="num score-cell">{{ "{:+.2f}".format(r.lp_markout) if r.lp_markout is not none else "" }}</td>
+          <td class="num">{{ "{:+.1f} bps".format(r.lp_underlying_direction_bps) if r.lp_underlying_direction_bps is not none else "" }}</td>
+          <td class="num">{{ "{:+.1f}%".format(r.spot_moneyness_pct) if r.spot_moneyness_pct is not none else "" }}</td>
+          <td>{{ r.moneyness_bucket }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.pre_spread_bps) if r.pre_spread_bps is not none else "" }}</td>
+          <td>
+            <div class="row-links">
+              <a href="/replay?date={{ r.trade_date }}&underlying={{ r.underlying }}&expiry={{ r.expiry }}&right={{ r.opt_right }}&strike={{ '%g'|format(r.strike) }}&board={{ r.board }}">Replay</a>
+              <a href="/calibrate?date={{ r.trade_date }}&underlying={{ r.underlying }}">Calibrate</a>
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,17 @@
+services:
+  web:
+    build: .
+    image: sanzan-replay:dev
+    container_name: sanzan-replay
+    ports:
+      # Bind to ss1's Tailscale IP so it's reachable from other tailnet nodes
+      # (zenbook etc.) but not exposed on the LAN. If ss1's Tailscale IP
+      # changes, update here.
+      - "100.83.60.63:8090:8080"
+      - "127.0.0.1:8090:8080"
+    volumes:
+      - /mnt/samsung_pro_2/normalized_jpx:/data:ro
+      - ./src:/app/src
+    environment:
+      REPLAY_DATA_ROOT: /data
+    restart: unless-stopped

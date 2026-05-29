@@ -1,0 +1,556 @@
+{% extends "base.html" %}
+{% block title %}Marking Diagnostics · Sanzan Replay{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Marking Diagnostics</h1>
+  <p class="muted">
+    Historical displayed mid IVs versus a same-day, same-expiry fitted smile.
+    Residual = market mid IV minus fitted IV, in volatility points.
+  </p>
+
+  <form method="get" class="filter-bar">
+    <label>Underlying
+      <input type="text" name="underlying" value="{{ underlying }}" list="marking-underlying-options" required>
+    </label>
+    <datalist id="marking-underlying-options">
+      {% for opt in underlying_options %}
+        <option value="{{ opt.symbol }}">{{ opt.label }}</option>
+      {% endfor %}
+    </datalist>
+    <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <label>Right
+      <select name="right">
+        <option value="" {% if not right %}selected{% endif %}>Both</option>
+        <option value="C" {% if right == 'C' %}selected{% endif %}>Calls</option>
+        <option value="P" {% if right == 'P' %}selected{% endif %}>Puts</option>
+      </select>
+    </label>
+    <label>Fit points
+      <select name="point_mode">
+        <option value="otm" {% if point_mode == 'otm' %}selected{% endif %}>OTM</option>
+        <option value="all" {% if point_mode == 'all' %}selected{% endif %}>All</option>
+        <option value="calls" {% if point_mode == 'calls' %}selected{% endif %}>Calls</option>
+        <option value="puts" {% if point_mode == 'puts' %}selected{% endif %}>Puts</option>
+      </select>
+    </label>
+    <label>Stale cap
+      <select name="stale_cap_s">
+        {% for opt in stale_cap_options %}
+          <option value="{{ opt }}" {% if stale_cap_s == opt %}selected{% endif %}>{{ opt }}s</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Min quote
+      <input type="number" name="min_quote_s" min="1" max="3600" value="{{ min_quote_s }}">
+    </label>
+    <div class="filter-check">
+      <input type="hidden" name="include_adjusted" value="0">
+      <label>
+        <input type="checkbox" name="include_adjusted" value="1" {% if include_adjusted %}checked{% endif %}>
+        Include adjusted
+      </label>
+    </div>
+    <button type="submit">Apply</button>
+  </form>
+
+  {% if error %}
+    <p class="chart-status">{{ error }}</p>
+  {% endif %}
+
+  <div class="totals quality-totals">
+    <div><span class="totals-label">Underlying</span><span class="totals-val">{{ underlying_label }}</span></div>
+    <div><span class="totals-label">IV points</span><span class="totals-val">{{ "{:,}".format(totals.points) }}</span></div>
+    <div><span class="totals-label">Fit slices</span><span class="totals-val">{{ "{:,}".format(totals.fit_slices) }}</span></div>
+    <div><span class="totals-label">Expiries</span><span class="totals-val">{{ "{:,}".format(totals.expiries) }}</span></div>
+    <div><span class="totals-label">Dates</span><span class="totals-val">{{ "{:,}".format(totals.dates) }}</span></div>
+    <div><span class="totals-label">Quote hours</span><span class="totals-val">{{ "{:,.1f}".format(totals.quote_hours) }}</span></div>
+    <div><span class="totals-label">Mean abs resid</span><span class="totals-val">{{ "{:.2f}".format(totals.mean_abs_residual_vol_pts) if totals.mean_abs_residual_vol_pts is not none else "" }}</span></div>
+    <div><span class="totals-label">P90 abs resid</span><span class="totals-val">{{ "{:.2f}".format(totals.p90_abs_residual_vol_pts) if totals.p90_abs_residual_vol_pts is not none else "" }}</span></div>
+    <div><span class="totals-label">Resid <= -10</span><span class="totals-val">{{ "{:,}".format(totals.neg_tail_count) }}</span></div>
+    <div><span class="totals-label">Fit above offer</span><span class="totals-val">{{ "{:,}".format(totals.fit_above_offer_count) }}</span></div>
+    <div><span class="totals-label">Held-out ITM</span><span class="totals-val">{{ "{:,}".format(totals.heldout_itm_count) }}</span></div>
+    <div><span class="totals-label">Adjusted</span><span class="totals-val">{{ "{:,}".format(totals.adjusted_count) }}</span></div>
+    <div><span class="totals-label">Trades</span><span class="totals-val">{{ "{:,}".format(totals.trades) }}</span></div>
+    <div><span class="totals-label">Qty</span><span class="totals-val">{{ "{:,.0f}".format(totals.qty) }}</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Negative residual triage</h2>
+    <span class="status-pill">rows where market mid IV is at least 10 vol points below fit</span>
+  </div>
+  <div class="tail-summary-grid">
+    {% for r in tail_summary %}
+      <div>
+        <span class="totals-label">{{ r.label }}</span>
+        <strong>{{ "{:,}".format(r.count) }}</strong>
+        <span class="muted">{{ "{:.1%}".format(r.pct) if r.pct is not none else "" }}</span>
+      </div>
+    {% endfor %}
+    {% if not tail_summary %}
+      <p class="muted">No residuals below -10 vol points for the selected filters.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Clean residual candidates</h2>
+    <span class="status-pill">non-adjusted · reliable forward · quote >= 300s · fit above offer · residual <= -10</span>
+  </div>
+  <div class="totals quality-totals">
+    <div><span class="totals-label">Candidates</span><span class="totals-val">{{ "{:,}".format(clean_candidate_summary.count) }}</span></div>
+    <div><span class="totals-label">Dates</span><span class="totals-val">{{ "{:,}".format(clean_candidate_summary.dates) }}</span></div>
+    <div><span class="totals-label">Expiries</span><span class="totals-val">{{ "{:,}".format(clean_candidate_summary.expiries) }}</span></div>
+    <div><span class="totals-label">Traded rows</span><span class="totals-val">{{ "{:,}".format(clean_candidate_summary.traded) }}</span></div>
+    <div><span class="totals-label">Worst resid</span><span class="totals-val">{{ "{:+.2f}".format(clean_candidate_summary.min_residual_vol_pts) if clean_candidate_summary.min_residual_vol_pts is not none else "" }}</span></div>
+    <div><span class="totals-label">Avg ask-fit</span><span class="totals-val">{{ "{:+.2f}".format(clean_candidate_summary.avg_ask_residual_vol_pts) if clean_candidate_summary.avg_ask_residual_vol_pts is not none else "" }}</span></div>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table contract-table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Contract</th>
+          <th class="num">Resid</th>
+          <th class="num">Ask-fit</th>
+          <th class="num">Mid IV</th>
+          <th class="num">Ask IV</th>
+          <th class="num">Fit IV</th>
+          <th class="num">Log mny</th>
+          <th>Mny</th>
+          <th class="num">Quote min</th>
+          <th class="num">Trades</th>
+          <th class="num">Qty</th>
+          <th>Links</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in clean_candidate_rows %}
+        <tr>
+          <td class="mono">{{ r.trade_date }}</td>
+          <td class="symbol-cell">
+            <span class="mono">{{ r.expiry }} {{ r.right }} {{ "%g"|format(r.strike) }}</span>
+            <span>{{ r.board }} · {{ r.option_symbol }}</span>
+          </td>
+          <td class="num score-cell">{{ "{:+.2f}".format(r.residual_vol_pts) }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.ask_residual_vol_pts) if r.ask_residual_vol_pts is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.mid_iv) if r.mid_iv is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.ask_iv) if r.ask_iv is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.fit_iv) if r.fit_iv is not none else "" }}</td>
+          <td class="num">{{ "{:+.1f}%".format(r.log_moneyness_pct) if r.log_moneyness_pct is not none else "" }}</td>
+          <td>{{ r.option_moneyness }}</td>
+          <td class="num">{{ "{:,.1f}".format(r.quote_seconds / 60.0) if r.quote_seconds is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.trades | int) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty) }}</td>
+          <td>
+            <div class="row-links">
+              <a href="/replay?date={{ r.trade_date }}&underlying={{ underlying }}&expiry={{ r.expiry }}&right={{ r.right }}&strike={{ '%g'|format(r.strike) }}&board={{ r.board }}">Replay</a>
+              <a href="/calibrate?date={{ r.trade_date }}&underlying={{ underlying }}">Calibrate</a>
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Smile residuals</h2>
+    <div class="metric-bar compact-metric-bar">
+      <label>Expiry
+        <select id="residual-expiry">
+          <option value="">All expiries</option>
+        </select>
+      </label>
+      <label>Min abs resid
+        <input id="residual-min-abs" type="number" min="0" step="1" value="0">
+      </label>
+      <label>Moneyness
+        <select id="residual-moneyness">
+          <option value="">All</option>
+          <option value="OTM">OTM</option>
+          <option value="ITM">ITM</option>
+          <option value="ATM">ATM</option>
+        </select>
+      </label>
+      <label>Quote band
+        <select id="residual-band">
+          <option value="">All</option>
+          <option value="outside">Outside bid/ask IV</option>
+          <option value="fit above offer">Fit above offer</option>
+          <option value="fit below bid">Fit below bid</option>
+          <option value="inside quote">Inside quote</option>
+        </select>
+      </label>
+      <label class="toggle-field">
+        <input type="checkbox" id="residual-hide-adjusted">
+        <span>Hide adjusted</span>
+      </label>
+    </div>
+  </div>
+  <div id="residual-scatter" class="marking-scatter"></div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Daily residual heatmap</h2>
+    <div class="metric-bar compact-metric-bar">
+      <label>Metric
+        <select id="marking-heatmap-metric">
+          <option value="mean_abs_residual_vol_pts" selected>Mean abs residual</option>
+          <option value="p90_abs_residual_vol_pts">P90 abs residual</option>
+          <option value="mean_residual_vol_pts">Mean residual</option>
+          <option value="rmse_vol_pts">RMSE</option>
+          <option value="left_residual_vol_pts">Left wing residual</option>
+          <option value="right_residual_vol_pts">Right wing residual</option>
+          <option value="neg_tail_count">Count resid <= -10</option>
+          <option value="fit_above_offer_count">Count fit above offer</option>
+          <option value="heldout_itm_count">Count held-out ITM</option>
+          <option value="adjusted_count">Count adjusted</option>
+          <option value="qty">Trade qty</option>
+          <option value="net_flow">Net flow</option>
+          <option value="points">IV points</option>
+        </select>
+      </label>
+    </div>
+  </div>
+  <div id="marking-heatmap" class="marking-heatmap"></div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Expiry summary</h2>
+    <span class="status-pill">residuals are quote-time weighted where possible</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th>Expiry</th>
+          <th class="num">Days</th>
+          <th class="num">Points</th>
+          <th class="num">Fit pts</th>
+          <th class="num">Quote hrs</th>
+          <th class="num">RMSE</th>
+          <th class="num">Mean abs</th>
+          <th class="num">P90 abs</th>
+          <th class="num">Mean</th>
+          <th class="num">Left</th>
+          <th class="num">ATM</th>
+          <th class="num">Right</th>
+          <th class="num">R-L skew</th>
+          <th class="num">Resid <= -10</th>
+          <th class="num">Fit > offer</th>
+          <th class="num">Held ITM</th>
+          <th class="num">Adjusted</th>
+          <th class="num">Trades</th>
+          <th class="num">Qty</th>
+          <th class="num">Net flow</th>
+          <th class="num">Med spr bps</th>
+          <th class="num">One-visible</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in expiry_rows %}
+        <tr>
+          <td class="mono">{{ r.expiry }}</td>
+          <td class="num">{{ "{:,}".format(r.days | int) }}</td>
+          <td class="num">{{ "{:,}".format(r.points | int) }}</td>
+          <td class="num">{{ "{:,}".format(r.fit_points | int) }}</td>
+          <td class="num">{{ "{:,.1f}".format(r.quote_hours) }}</td>
+          <td class="num">{{ "{:.2f}".format(r.rmse_vol_pts) if r.rmse_vol_pts is not none else "" }}</td>
+          <td class="num score-cell">{{ "{:.2f}".format(r.mean_abs_residual_vol_pts) if r.mean_abs_residual_vol_pts is not none else "" }}</td>
+          <td class="num">{{ "{:.2f}".format(r.p90_abs_residual_vol_pts) if r.p90_abs_residual_vol_pts is not none else "" }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.mean_residual_vol_pts) if r.mean_residual_vol_pts is not none else "" }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.left_residual_vol_pts) if r.left_residual_vol_pts is not none else "" }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.atm_residual_vol_pts) if r.atm_residual_vol_pts is not none else "" }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.right_residual_vol_pts) if r.right_residual_vol_pts is not none else "" }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.wing_skew_vol_pts) if r.wing_skew_vol_pts is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.neg_tail_count | int) }}</td>
+          <td class="num">{{ "{:,}".format(r.fit_above_offer_count | int) }}</td>
+          <td class="num">{{ "{:,}".format(r.heldout_itm_count | int) }}</td>
+          <td class="num">{{ "{:,}".format(r.adjusted_count | int) }}</td>
+          <td class="num">{{ "{:,}".format(r.trades | int) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty) }}</td>
+          <td class="num">{{ "{:+,.0f}".format(r.net_flow) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_spread_bps) if r.median_spread_bps is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.one_visible_market_pct) if r.one_visible_market_pct is not none else "" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Largest residuals</h2>
+    <span class="status-pill">sorted by absolute residual</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table contract-table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Contract</th>
+          <th class="num">Resid</th>
+          <th class="num">Mid IV</th>
+          <th class="num">Bid IV</th>
+          <th class="num">Ask IV</th>
+          <th class="num">Fit IV</th>
+          <th class="num">Ask-fit</th>
+          <th class="num">Log mny</th>
+          <th>Mny</th>
+          <th>Fit</th>
+          <th>Band</th>
+          <th class="num">Spot mny</th>
+          <th class="num">Spot</th>
+          <th class="num">Fwd</th>
+          <th class="num">Mid</th>
+          <th class="num">Spr bps</th>
+          <th class="num">Quote min</th>
+          <th class="num">Trades</th>
+          <th class="num">Qty</th>
+          <th class="num">Net flow</th>
+          <th>Forward</th>
+          <th>Tags</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in table_rows %}
+        <tr>
+          <td class="mono">{{ r.trade_date }}</td>
+          <td class="symbol-cell">
+            <span class="mono">{{ r.expiry }} {{ r.right }} {{ "%g"|format(r.strike) }}</span>
+            <span>{{ r.board }} · {{ r.option_symbol }}</span>
+            <div class="row-links">
+              <a href="/replay?date={{ r.trade_date }}&underlying={{ underlying }}&expiry={{ r.expiry }}&right={{ r.right }}&strike={{ '%g'|format(r.strike) }}&board={{ r.board }}">Replay</a>
+              <a href="/calibrate?date={{ r.trade_date }}&underlying={{ underlying }}">Calibrate</a>
+            </div>
+          </td>
+          <td class="num score-cell">{{ "{:+.2f}".format(r.residual_vol_pts) if r.residual_vol_pts is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.mid_iv) if r.mid_iv is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.bid_iv) if r.bid_iv is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.ask_iv) if r.ask_iv is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.fit_iv) if r.fit_iv is not none else "" }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.ask_residual_vol_pts) if r.ask_residual_vol_pts is not none else "" }}</td>
+          <td class="num">{{ "{:+.1f}%".format(r.log_moneyness_pct) if r.log_moneyness_pct is not none else "" }}</td>
+          <td>{{ r.option_moneyness }}</td>
+          <td>{{ "input" if r.fit_input else "held-out" }}</td>
+          <td>{{ r.quote_band_status }}</td>
+          <td class="num">{{ "{:+.1f}%".format(r.spot_moneyness_pct) if r.spot_moneyness_pct is not none else "" }}</td>
+          <td class="num">{{ "{:,.1f}".format(r.spot) if r.spot is not none else "" }}</td>
+          <td class="num">{{ "{:,.1f}".format(r.forward) if r.forward is not none else "" }}</td>
+          <td class="num">{{ "{:,.2f}".format(r.mid) if r.mid is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.spread_bps) if r.spread_bps is not none else "" }}</td>
+          <td class="num">{{ "{:,.1f}".format(r.quote_seconds / 60.0) if r.quote_seconds is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.trades | int) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty) }}</td>
+          <td class="num">{{ "{:+,.0f}".format(r.net_flow) }}</td>
+          <td>{{ r.forward_source }}{% if r.forward_reliable %} reliable{% endif %}</td>
+          <td>{{ r.diagnostic_tags }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+const POINTS = {{ rows_json | safe }};
+const HEATMAP = {{ heatmap_json | safe }};
+
+const HEATMAP_LABELS = {
+  mean_abs_residual_vol_pts: "Mean abs residual",
+  p90_abs_residual_vol_pts: "P90 abs residual",
+  mean_residual_vol_pts: "Mean residual",
+  rmse_vol_pts: "RMSE",
+  left_residual_vol_pts: "Left wing residual",
+  right_residual_vol_pts: "Right wing residual",
+  neg_tail_count: "Count resid <= -10",
+  fit_above_offer_count: "Count fit above offer",
+  heldout_itm_count: "Count held-out ITM",
+  adjusted_count: "Count adjusted",
+  qty: "Trade qty",
+  net_flow: "Net flow",
+  points: "IV points",
+};
+const DIVERGING_METRICS = new Set([
+  "mean_residual_vol_pts",
+  "left_residual_vol_pts",
+  "right_residual_vol_pts",
+  "net_flow",
+]);
+
+function fmtMetric(metric, value) {
+  if (value === null || value === undefined || Number.isNaN(value)) return "";
+  if (metric === "qty" || metric === "net_flow" || metric === "points" || metric.endsWith("_count")) {
+    return Math.round(value).toLocaleString();
+  }
+  return value.toFixed(2);
+}
+
+function residualColorscale() {
+  return [
+    [0.0, "#3fb950"],
+    [0.5, "#d0d7de"],
+    [1.0, "#f85149"],
+  ];
+}
+
+function initExpiryFilter() {
+  const select = document.getElementById("residual-expiry");
+  const expiries = [...new Set(POINTS.map(p => p.expiry))].sort();
+  for (const expiry of expiries) {
+    const opt = document.createElement("option");
+    opt.value = expiry;
+    opt.textContent = expiry;
+    select.appendChild(opt);
+  }
+}
+
+function drawResidualScatter() {
+  const host = document.getElementById("residual-scatter");
+  const expiry = document.getElementById("residual-expiry").value;
+  const minAbs = Number(document.getElementById("residual-min-abs").value || 0);
+  const moneyness = document.getElementById("residual-moneyness").value;
+  const band = document.getElementById("residual-band").value;
+  const hideAdjusted = document.getElementById("residual-hide-adjusted").checked;
+  const rows = POINTS.filter(r => {
+    if (expiry && r.expiry !== expiry) return false;
+    if (Math.abs(r.residual_vol_pts || 0) < minAbs) return false;
+    if (moneyness && r.option_moneyness !== moneyness) return false;
+    if (hideAdjusted && r.adjusted_contract) return false;
+    if (band === "outside" && !["fit above offer", "fit below bid"].includes(r.quote_band_status)) return false;
+    if (band && band !== "outside" && r.quote_band_status !== band) return false;
+    return true;
+  });
+  if (!rows.length) {
+    host.innerHTML = "<p class=\"muted\">No residual points for the selected filters.</p>";
+    return;
+  }
+
+  const maxAbs = Math.max(1, ...rows.map(r => Math.abs(r.residual_vol_pts || 0)));
+  const markerSizes = rows.map(r => Math.max(7, Math.min(28, 7 + Math.log1p((r.qty || 0) + (r.quote_seconds || 0) / 60) * 2)));
+  const customdata = rows.map(r => [
+    r.trade_date,
+    r.contract_label,
+    (r.mid_iv * 100).toFixed(2),
+    (r.fit_iv * 100).toFixed(2),
+    (r.spread_bps || 0).toFixed(0),
+    ((r.quote_seconds || 0) / 60).toFixed(1),
+    (r.trades || 0).toLocaleString(),
+    (r.qty || 0).toLocaleString(),
+    r.forward_source || "",
+    r.option_moneyness || "",
+    r.quote_band_status || "",
+    r.fit_input ? "fit input" : "held-out",
+    r.adjusted_contract ? "adjusted" : "standard",
+    r.diagnostic_tags || "",
+    r.ask_residual_vol_pts === null || r.ask_residual_vol_pts === undefined ? "" : r.ask_residual_vol_pts.toFixed(2),
+  ]);
+
+  const trace = {
+    type: "scatter",
+    mode: "markers",
+    x: rows.map(r => r.log_moneyness_pct),
+    y: rows.map(r => r.residual_vol_pts),
+    customdata: customdata,
+    marker: {
+      size: markerSizes,
+      symbol: rows.map(r => r.right === "C" ? "triangle-up" : "triangle-down"),
+      color: rows.map(r => r.residual_vol_pts || 0),
+      colorscale: residualColorscale(),
+      cmin: -maxAbs,
+      cmax: maxAbs,
+      colorbar: { title: "Resid" },
+      line: { color: "#0d1117", width: 1 },
+      opacity: 0.86,
+    },
+    hovertemplate:
+      "<b>%{customdata[1]}</b> · %{customdata[0]}<br>" +
+      "Residual: <b>%{y:+.2f}</b> vol pts<br>" +
+      "Log moneyness: %{x:+.1f}% · %{customdata[9]}<br>" +
+      "Mid IV: %{customdata[2]}% · Fit IV: %{customdata[3]}%<br>" +
+      "Ask-fit: %{customdata[14]} vol pts · %{customdata[10]}<br>" +
+      "Spread: %{customdata[4]} bps · Quote min: %{customdata[5]}<br>" +
+      "Trades: %{customdata[6]} · Qty: %{customdata[7]}<br>" +
+      "%{customdata[11]} · %{customdata[12]}<br>" +
+      "Forward: %{customdata[8]}<br>" +
+      "%{customdata[13]}<extra></extra>",
+  };
+
+  const layout = {
+    height: 560,
+    paper_bgcolor: "#161b22",
+    plot_bgcolor: "#161b22",
+    font: { color: "#e6edf3", family: "ui-monospace, Menlo, monospace", size: 11 },
+    margin: { l: 68, r: 58, t: 16, b: 62 },
+    xaxis: {
+      title: "Log moneyness (%)",
+      gridcolor: "#30363d",
+      zerolinecolor: "#d29922",
+      zerolinewidth: 2,
+    },
+    yaxis: {
+      title: "Market IV - fitted IV (vol pts)",
+      gridcolor: "#30363d",
+      zerolinecolor: "#d29922",
+      zerolinewidth: 2,
+    },
+  };
+
+  Plotly.react(host, [trace], layout, { displayModeBar: false, responsive: true });
+}
+
+function drawHeatmap() {
+  const host = document.getElementById("marking-heatmap");
+  const metric = document.getElementById("marking-heatmap-metric").value;
+  const z = HEATMAP.metrics[metric] || [];
+  if (!z.length) {
+    host.innerHTML = "<p class=\"muted\">No heatmap data for the selected filters.</p>";
+    return;
+  }
+  const text = z.map(row => row.map(v => fmtMetric(metric, v)));
+  const label = HEATMAP_LABELS[metric] || metric;
+  const trace = {
+    type: "heatmap",
+    z: z,
+    x: HEATMAP.buckets,
+    y: HEATMAP.expiries,
+    colorscale: DIVERGING_METRICS.has(metric) ? residualColorscale() : "Viridis",
+    zmid: DIVERGING_METRICS.has(metric) ? 0 : undefined,
+    text: text,
+    texttemplate: "",
+    hovertemplate: "<b>%{y}</b> · %{x}<br>" + label + ": <b>%{text}</b><extra></extra>",
+    xgap: 1,
+    ygap: 1,
+  };
+  const layout = {
+    height: Math.max(430, HEATMAP.expiries.length * 38 + 150),
+    paper_bgcolor: "#161b22",
+    plot_bgcolor: "#161b22",
+    font: { color: "#e6edf3", family: "ui-monospace, Menlo, monospace", size: 11 },
+    margin: { l: 82, r: 30, t: 14, b: 82 },
+    xaxis: { tickangle: -45, automargin: true, type: "category" },
+    yaxis: { autorange: "reversed", automargin: true, type: "category" },
+  };
+  Plotly.react(host, [trace], layout, { displayModeBar: false, responsive: true });
+}
+
+initExpiryFilter();
+document.getElementById("residual-expiry").addEventListener("change", drawResidualScatter);
+document.getElementById("residual-min-abs").addEventListener("input", drawResidualScatter);
+document.getElementById("residual-moneyness").addEventListener("change", drawResidualScatter);
+document.getElementById("residual-band").addEventListener("change", drawResidualScatter);
+document.getElementById("residual-hide-adjusted").addEventListener("change", drawResidualScatter);
+document.getElementById("marking-heatmap-metric").addEventListener("change", drawHeatmap);
+drawResidualScatter();
+drawHeatmap();
+</script>
+{% endblock %}

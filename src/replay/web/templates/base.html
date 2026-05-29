@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Sanzan Replay{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/app.css?v=17">
+  <script src="https://unpkg.com/htmx.org@2.0.3"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">sanzan/replay</a>
+    <nav>
+      {% for item in nav %}
+        <a href="{{ item.href }}" class="{{ 'active' if active and active.startswith(item.href) else '' }}">{{ item.label }}</a>
+      {% endfor %}
+    </nav>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

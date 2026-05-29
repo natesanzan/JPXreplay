@@ -1,0 +1,263 @@
+{% extends "base.html" %}
+{% block title %}Pilot Simulation · Sanzan Replay{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Pilot Simulation</h1>
+  <p class="muted">
+    One-name tape replay. Actual trades are treated as passive fill opportunities; inventory and margin are tracked without assuming stock hedges reduce option IM.
+  </p>
+
+  <form method="get" class="filter-bar">
+    <label>Underlying
+      <input type="text" name="underlying" value="{{ underlying }}" list="pilot-underlying-options" required>
+    </label>
+    <datalist id="pilot-underlying-options">
+      {% for opt in underlying_options %}
+        <option value="{{ opt.symbol }}">{{ opt.label }}</option>
+      {% endfor %}
+    </datalist>
+    <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <label>Right
+      <select name="right">
+        <option value="" {% if not right %}selected{% endif %}>Both</option>
+        <option value="C" {% if right == 'C' %}selected{% endif %}>Calls</option>
+        <option value="P" {% if right == 'P' %}selected{% endif %}>Puts</option>
+      </select>
+    </label>
+    <label>Rule
+      <select name="rule">
+        {% for opt in rules %}
+          <option value="{{ opt }}" {% if rule == opt %}selected{% endif %}>{{ opt.replace('_', ' ') }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Markout
+      <input type="number" name="horizon_s" value="{{ horizon_s }}" min="1" max="86400" step="1">
+    </label>
+    <label>Queue fill
+      <input type="number" name="queue_fill_pct" value="{{ '%.2f'|format(queue_fill_pct) }}" min="0" max="1" step="0.05">
+    </label>
+    <label>Contract cap
+      <input type="number" name="max_abs_contract_pos" value="{{ max_abs_contract_pos }}" min="0" max="10000" step="1">
+    </label>
+    <label>Delta cap
+      <input type="number" name="max_abs_delta_shares" value="{{ max_abs_delta_shares }}" min="0" max="10000000" step="100">
+    </label>
+    <label>Wide cap bps
+      <input type="number" name="avoid_spread_bps" value="{{ '%.0f'|format(avoid_spread_bps) }}" min="0" max="100000" step="50">
+    </label>
+    <label>Fallback IM
+      <input type="number" name="option_im_rate" value="{{ '%.2f'|format(option_im_rate) }}" min="0" max="5" step="0.05">
+    </label>
+    <label>Hedge IM
+      <input type="number" name="hedge_im_rate" value="{{ '%.2f'|format(hedge_im_rate) }}" min="0" max="5" step="0.05">
+    </label>
+    <label>Stock hedge
+      <input type="number" name="delta_hedge_fraction" value="{{ '%.2f'|format(delta_hedge_fraction) }}" min="0" max="1" step="0.05">
+    </label>
+    <button type="submit">Run</button>
+  </form>
+
+  <div class="totals quality-totals">
+    <div><span class="totals-label">Underlying</span><span class="totals-val">{{ summary.underlying_label }}</span></div>
+    <div><span class="totals-label">Opportunities</span><span class="totals-val">{{ "{:,}".format(summary.opportunities) }}</span></div>
+    <div><span class="totals-label">Filled trades</span><span class="totals-val">{{ "{:,}".format(summary.filled_trades) }}</span></div>
+    <div><span class="totals-label">Fill rate</span><span class="totals-val">{{ "{:.1%}".format(summary.fill_rate) if summary.fill_rate is not none else "" }}</span></div>
+    <div><span class="totals-label">Filled qty</span><span class="totals-val">{{ "{:,.0f}".format(summary.filled_qty) }}</span></div>
+    <div><span class="totals-label">Spread capture</span><span class="totals-val">{{ "{:+,.0f}".format(summary.spread_capture_jpy) }}</span></div>
+    <div><span class="totals-label">Markout PnL</span><span class="totals-val">{{ "{:+,.0f}".format(summary.markout_pnl_jpy) }}</span></div>
+    <div><span class="totals-label">Expiry cash</span><span class="totals-val">{{ "{:+,.0f}".format(summary.expiry_cash_jpy) }}</span></div>
+    <div><span class="totals-label">Cash + inv MTM</span><span class="totals-val">{{ "{:+,.0f}".format(summary.total_mtm_pnl_jpy) }}</span></div>
+    <div><span class="totals-label">Peak IM</span><span class="totals-val">{{ "{:,.0f}".format(summary.peak_total_im_proxy_jpy) }}</span></div>
+    <div><span class="totals-label">Ending IM</span><span class="totals-val">{{ "{:,.0f}".format(summary.total_im_proxy_jpy) }}</span></div>
+    <div><span class="totals-label">Peak delta</span><span class="totals-val">{{ "{:+,.0f}".format(summary.peak_abs_delta_shares) }}</span></div>
+    <div><span class="totals-label">Ending delta</span><span class="totals-val">{{ "{:+,.0f}".format(summary.net_option_delta_shares) }}</span></div>
+    <div><span class="totals-label">Gross contracts</span><span class="totals-val">{{ "{:,}".format(summary.gross_contracts) }}</span></div>
+    <div><span class="totals-label">Short contracts</span><span class="totals-val">{{ "{:,}".format(summary.short_contracts) }}</span></div>
+    <div><span class="totals-label">Open contracts</span><span class="totals-val">{{ "{:,}".format(summary.ending_positions) }}</span></div>
+    <div><span class="totals-label">Expired contracts</span><span class="totals-val">{{ "{:,}".format(summary.expired_contracts) }}</span></div>
+  </div>
+  <p class="muted">
+    Cash + inv MTM marks remaining option inventory to the last observed mid for each contract. It is a rough liquidation proxy; markout PnL is the cleaner fill-quality measure.
+    <a href="/pilot/opengamma_equity_etd.csv?underlying={{ underlying }}&date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&horizon_s={{ horizon_s }}&rule={{ rule }}&queue_fill_pct={{ queue_fill_pct }}&max_abs_contract_pos={{ max_abs_contract_pos }}&max_abs_delta_shares={{ max_abs_delta_shares }}&avoid_spread_bps={{ avoid_spread_bps }}&option_im_rate={{ option_im_rate }}&hedge_im_rate={{ hedge_im_rate }}&delta_hedge_fraction={{ delta_hedge_fraction }}">Download OpenGamma CSV</a>
+    ·
+    <a href="/pilot/opengamma.csv?underlying={{ underlying }}&date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&horizon_s={{ horizon_s }}&rule={{ rule }}&queue_fill_pct={{ queue_fill_pct }}&max_abs_contract_pos={{ max_abs_contract_pos }}&max_abs_delta_shares={{ max_abs_delta_shares }}&avoid_spread_bps={{ avoid_spread_bps }}&option_im_rate={{ option_im_rate }}&hedge_im_rate={{ hedge_im_rate }}&delta_hedge_fraction={{ delta_hedge_fraction }}">JSCC template CSV</a>
+    The OpenGamma CSV uses the EquityEtdOption format and filters out contracts already expired as of today.
+  </p>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Estimated Option IM</h2>
+    <span class="status-pill">JSCC additive · option book only</span>
+  </div>
+  <div class="totals quality-totals">
+    <div><span class="totals-label">JSCC file</span><span class="totals-val">{{ summary.jscc_margin_date or "fallback" }}</span></div>
+    <div><span class="totals-label">Matched rows</span><span class="totals-val">{{ "{:,}".format(summary.jscc_im_matched_positions) }}</span></div>
+    <div><span class="totals-label">Fallback rows</span><span class="totals-val">{{ "{:,}".format(summary.jscc_im_missing_positions) }}</span></div>
+    <div><span class="totals-label">JSCC additive IM</span><span class="totals-val">{{ "{:,.0f}".format(summary.option_im_jscc_jpy) }}</span></div>
+    <div><span class="totals-label">Fallback IM</span><span class="totals-val">{{ "{:,.0f}".format(summary.option_im_fallback_jpy) }}</span></div>
+    <div><span class="totals-label">Peak fallback IM</span><span class="totals-val">{{ "{:,.0f}".format(summary.peak_option_im_fallback_jpy) }}</span></div>
+    <div><span class="totals-label">Peak fallback rows</span><span class="totals-val">{{ "{:,.0f}".format(summary.peak_jscc_im_missing_positions) }}</span></div>
+    <div><span class="totals-label">Business days</span><span class="totals-val">{{ "{:,}".format(summary.im_business_days) }}</span></div>
+    <div><span class="totals-label">Active IM days</span><span class="totals-val">{{ "{:,}".format(summary.im_active_days) }}</span></div>
+    <div><span class="totals-label">Mean EOD option IM</span><span class="totals-val">{{ "{:,.0f}".format(summary.avg_eod_option_im_proxy_jpy) }}</span></div>
+    <div><span class="totals-label">Mean active EOD IM</span><span class="totals-val">{{ "{:,.0f}".format(summary.avg_active_eod_option_im_proxy_jpy) }}</span></div>
+    <div><span class="totals-label">Median EOD option IM</span><span class="totals-val">{{ "{:,.0f}".format(summary.median_eod_option_im_proxy_jpy) }}</span></div>
+    <div><span class="totals-label">P95 EOD option IM</span><span class="totals-val">{{ "{:,.0f}".format(summary.p95_eod_option_im_proxy_jpy) }}</span></div>
+    <div><span class="totals-label">Max EOD option IM</span><span class="totals-val">{{ "{:,.0f}".format(summary.max_eod_option_im_proxy_jpy) }}</span></div>
+    <div><span class="totals-label">Peak intraday option IM</span><span class="totals-val">{{ "{:,.0f}".format(summary.peak_option_im_proxy_jpy) }}</span></div>
+    <div><span class="totals-label">Ending option IM</span><span class="totals-val">{{ "{:,.0f}".format(summary.option_im_proxy_jpy) }}</span></div>
+  </div>
+  <p class="muted">
+    Option IM uses JSCC's published per-instrument VaR file for the simulation end date when available, summed without portfolio offsets. Missing rows use the fallback rate above.
+    <a href="https://jscc-h.jpx.co.jp/jscc/listed-derivatives/im/index.html">JSCC IM files</a>
+    ·
+    <a href="https://jscc-h.jpx.co.jp/jscc/listed-derivatives/im/archive.html">archive</a>
+    ·
+    <a href="https://www.jpx.co.jp/jscc/en/cash/futures/marginsystem/VaR.html">methodology</a>
+  </p>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Skipped Fills</h2>
+    <span class="status-pill">rule and inventory constraints</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead><tr><th>Reason</th><th class="num">Count</th></tr></thead>
+      <tbody>
+      {% for r in skip_rows %}
+        <tr><td>{{ r.reason }}</td><td class="num">{{ "{:,}".format(r.count) }}</td></tr>
+      {% endfor %}
+      {% if not skip_rows %}
+        <tr><td colspan="2" class="muted">No skipped fills.</td></tr>
+      {% endif %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Daily Path</h2>
+    <span class="status-pill">latest days first</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th class="num">Fills</th>
+          <th class="num">Qty</th>
+          <th class="num">Spread</th>
+          <th class="num">Markout</th>
+          <th class="num">Mid move</th>
+          <th class="num">Cash+MTM</th>
+          <th class="num">EOD opt IM</th>
+          <th class="num">Max opt IM</th>
+          <th class="num">Max delta</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in daily_rows %}
+        <tr>
+          <td class="mono">{{ r.trade_date }}</td>
+          <td class="num">{{ "{:,}".format(r.filled_trades) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.filled_qty) }}</td>
+          <td class="num">{{ "{:+,.0f}".format(r.spread_capture_jpy) }}</td>
+          <td class="num score-cell">{{ "{:+,.0f}".format(r.markout_pnl_jpy) }}</td>
+          <td class="num">{{ "{:+,.0f}".format(r.mid_move_pnl_jpy) }}</td>
+          <td class="num">{{ "{:+,.0f}".format(r.total_mtm_pnl_jpy) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.eod_option_im_proxy_jpy) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.max_option_im_proxy_jpy) }}</td>
+          <td class="num">{{ "{:+,.0f}".format(r.max_abs_delta_shares) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Open Option Inventory</h2>
+    <span class="status-pill">ending positions marked to last observed mid</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th>Contract</th>
+          <th class="num">Position</th>
+          <th class="num">Last mid</th>
+          <th class="num">MTM</th>
+          <th class="num">Delta shares</th>
+          <th class="num">Vega</th>
+          <th class="num">Option IM</th>
+          <th>IM source</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in position_rows %}
+        <tr>
+          <td class="mono">{{ r.contract }}</td>
+          <td class="num">{{ "{:+,}".format(r.position) }}</td>
+          <td class="num">{{ "{:.2f}".format(r.last_mid) }}</td>
+          <td class="num">{{ "{:+,.0f}".format(r.mtm_jpy) }}</td>
+          <td class="num">{{ "{:+,.0f}".format(r.delta_shares) }}</td>
+          <td class="num">{{ "{:+,.0f}".format(r.vega_jpy_per_vol) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.option_im_jpy) }}</td>
+          <td>{{ r.im_source }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Recent Fills</h2>
+    <span class="status-pill">latest simulated fills</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table contract-table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Contract</th>
+          <th>Action</th>
+          <th class="num">Qty</th>
+          <th class="num">Price</th>
+          <th class="num">Spread</th>
+          <th class="num">Markout</th>
+          <th class="num">Cash+MTM</th>
+          <th class="num">Delta</th>
+          <th class="num">IM</th>
+          <th>Bucket</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in fill_rows %}
+        <tr>
+          <td class="mono">{{ r.trade_date }}</td>
+          <td class="mono">{{ r.contract }}</td>
+          <td>{{ r.lp_action }}</td>
+          <td class="num">{{ "{:,}".format(r.fill_qty) }}</td>
+          <td class="num">{{ "{:.2f}".format(r.price) }}</td>
+          <td class="num">{{ "{:+,.0f}".format(r.spread_capture_jpy) }}</td>
+          <td class="num score-cell">{{ "{:+,.0f}".format(r.markout_pnl_jpy) }}</td>
+          <td class="num">{{ "{:+,.0f}".format(r.total_mtm_pnl_jpy) }}</td>
+          <td class="num">{{ "{:+,.0f}".format(r.net_option_delta_shares) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.total_im_proxy_jpy) }}</td>
+          <td>{{ r.moneyness_bucket }} · {{ r.expiry_bucket }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

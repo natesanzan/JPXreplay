@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}PMM Margin · Sanzan Replay{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>PMM Margin</h1>
+  <p class="muted">
+    Capital sizing for OSE PMM minimum quote sizes using JSCC's published per-instrument IM. Additive/no-offset by design.
+  </p>
+
+  <form method="get" class="filter-bar">
+    <label>As of <input type="date" name="as_of_date" value="{{ as_of_date }}"></label>
+    <label class="grow">Underlyings
+      <input type="text" name="underlyings" value="{{ underlyings_selected | join(',') }}"
+             list="pmm-margin-underlying-options" placeholder="blank = all PMM names">
+    </label>
+    <label>Detail
+      <input type="text" name="detail_underlying" value="{{ detail_underlying }}"
+             list="pmm-margin-underlying-options">
+    </label>
+    <datalist id="pmm-margin-underlying-options">
+      {% for opt in underlying_options %}
+        <option value="{{ opt.symbol }}">{{ opt.label }}</option>
+      {% endfor %}
+    </datalist>
+    <div class="filter-check">
+      <input type="hidden" name="hide_etfs" value="0">
+      <label>
+        <input type="checkbox" name="hide_etfs" value="1" {% if hide_etfs %}checked{% endif %}>
+        Hide ETFs
+      </label>
+    </div>
+    <button type="submit">Apply</button>
+  </form>
+
+  <div class="totals quality-totals">
+    <div><span class="totals-label">JSCC file</span><span class="totals-val">{{ jscc_margin_date }}</span></div>
+    <div><span class="totals-label">Spot date</span><span class="totals-val">{{ spot_date }}</span></div>
+    <div><span class="totals-label">Fixed 1</span><span class="totals-val">400,000/mo</span></div>
+    <div><span class="totals-label">Fixed 2</span><span class="totals-val">200,000/mo</span></div>
+    <div><span class="totals-label">Fixed 3</span><span class="totals-val">150,000/mo</span></div>
+  </div>
+  <p class="muted">
+    Required series are approximated as ITM 3 + ATM + OTM 7 for calls and puts in the nearest two listed months. If every required offer is lifted, the additive short IM below is a conservative no-offset stress.
+    <a href="https://jscc-h.jpx.co.jp/jscc/listed-derivatives/im/index.html">JSCC IM files</a>
+    ·
+    <a href="https://jscc-h.jpx.co.jp/jscc/listed-derivatives/im/archive.html">archive</a>
+    ·
+    <a href="https://www.jpx.co.jp/jscc/en/cash/futures/marginsystem/VaR.html">methodology</a>
+  </p>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Underlying Stress</h2>
+    <span class="status-pill">min quote size × JSCC short IM</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th>Underlying</th>
+          <th class="num">Min qty</th>
+          <th class="num">Spot</th>
+          <th>Months</th>
+          <th class="num">Series</th>
+          <th class="num">Max single IM</th>
+          <th class="num">Median single IM</th>
+          <th class="num">All required offers</th>
+          <th class="num">Calls</th>
+          <th class="num">Puts</th>
+          <th class="num">Rank2 annual / stress</th>
+          <th>Links</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in summary_rows %}
+        <tr>
+          <td class="symbol-cell"><span class="mono">{{ r.underlying }}</span><span>{{ r.underlying_name }}</span></td>
+          <td class="num">{{ "{:,}".format(r.min_qty) }}</td>
+          <td class="num">{{ "{:,.1f}".format(r.spot) if r.spot is not none else "" }}</td>
+          <td class="mono">{{ r.months }}</td>
+          <td class="num">{{ "{:,}".format(r.required_series) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.max_single_short_im_jpy) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_single_short_im_jpy) }}</td>
+          <td class="num score-cell">{{ "{:,.0f}".format(r.all_required_short_im_jpy) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.call_required_short_im_jpy) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.put_required_short_im_jpy) }}</td>
+          <td class="num">{{ "{:.1f}x".format(r.rank2_annual_over_all_im) if r.rank2_annual_over_all_im is not none else "" }}</td>
+          <td>
+            <div class="row-links">
+              <a href="/pmm-margin?as_of_date={{ as_of_date }}&detail_underlying={{ r.underlying }}&underlyings={{ underlyings_selected | join(',') }}&hide_etfs={{ 1 if hide_etfs else 0 }}">Chain</a>
+              <a href="/pilot?underlying={{ r.underlying }}&date_to={{ as_of_date }}">Pilot</a>
+              <a href="/pmm?date_to={{ as_of_date }}&underlyings={{ r.underlying }}">PMM</a>
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>{{ detail_underlying_label }} Chain</h2>
+    <span class="status-pill">approx required strikes</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th>Month</th>
+          <th>Right</th>
+          <th class="num">Strike</th>
+          <th>Bucket</th>
+          <th class="num">Moneyness</th>
+          <th class="num">Min qty</th>
+          <th class="num">1 short IM</th>
+          <th class="num">Min qty short IM</th>
+          <th class="num">1 long IM</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in detail_rows %}
+        <tr>
+          <td class="mono">{{ r.contract_month }}</td>
+          <td>{{ r.right }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.strike) }}</td>
+          <td>{{ r.bucket }}</td>
+          <td class="num">{{ "{:+.1f}%".format(r.moneyness_pct) if r.moneyness_pct is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.min_qty) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.margin_short_1) }}</td>
+          <td class="num score-cell">{{ "{:,.0f}".format(r.short_min_qty_im_jpy) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.margin_long_1) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Program Terms</h2>
+    <span class="status-pill">PDF pages 59, 64-68</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr><th>Bid level</th><th class="num">Max spread</th></tr>
+      </thead>
+      <tbody>
+      {% for r in spread_schedule %}
+        <tr>
+          <td>
+            {% if r.bid_min is none %}less than {{ "{:,}".format(r.bid_max) }}
+            {% elif r.bid_max is none %}{{ "{:,}".format(r.bid_min) }} or more
+            {% else %}{{ "{:,}".format(r.bid_min) }} to less than {{ "{:,}".format(r.bid_max) }}
+            {% endif %}
+          </td>
+          <td class="num">{{ "{:,}".format(r.max_spread) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

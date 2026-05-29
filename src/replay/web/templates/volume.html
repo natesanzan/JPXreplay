@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <h1>Volume</h1>
+  <p class="muted">
+    Aggressor-signed trade flow across <code>options_trades</code>.
+    <strong>Buys</strong> = aggressor lifted the ask (raw <code>side=S</code>);
+    <strong>Sells</strong> = aggressor hit the bid (raw <code>side=B</code>).
+    Notional in JPY uses <code>price × qty × contract_multiplier</code>.
+  </p>
+
+  <form method="get" class="filter-bar">
+    <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <label>Right
+      <select name="right">
+        <option value="" {% if not right %}selected{% endif %}>Both</option>
+        <option value="C" {% if right == 'C' %}selected{% endif %}>Calls</option>
+        <option value="P" {% if right == 'P' %}selected{% endif %}>Puts</option>
+      </select>
+    </label>
+    <label class="grow">Underlyings (comma-separated; blank = all)
+      <input type="text" name="underlyings" value="{{ underlyings_selected | join(',') }}"
+             list="volume-underlying-options"
+             placeholder="e.g. 7203,7974,8306">
+    </label>
+    <datalist id="volume-underlying-options">
+      {% for opt in underlying_options %}
+        <option value="{{ opt.symbol }}">{{ opt.label }}</option>
+      {% endfor %}
+    </datalist>
+    <button type="submit">Apply</button>
+  </form>
+
+  <div class="totals">
+    <div><span class="totals-label">Trades</span><span class="totals-val">{{ "{:,}".format(totals.trades) }}</span></div>
+    <div><span class="totals-label">Qty</span><span class="totals-val">{{ "{:,.0f}".format(totals.qty) }}</span></div>
+    <div><span class="totals-label">Notional (JPY)</span><span class="totals-val">{{ "{:,.0f}".format(totals.notional_jpy) }}</span></div>
+    <div><span class="totals-label">Net aggressor flow</span><span class="totals-val">{{ "{:+,.0f}".format(totals.net_flow) }}</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Year — by underlying</h2>
+  <p class="muted">Sorted by total qty. Buy/Sell columns are aggressor-signed.</p>
+  <div class="table-scroll">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Underlying</th>
+          <th class="num">Trades</th>
+          <th class="num">Qty</th>
+          <th class="num">Notional (JPY)</th>
+          <th class="num">Avg size</th>
+          <th class="num">Buy qty</th>
+          <th class="num">Sell qty</th>
+          <th class="num">Buy #</th>
+          <th class="num">Sell #</th>
+          <th class="num">Net flow</th>
+          <th class="num">Call qty</th>
+          <th class="num">Put qty</th>
+          <th class="num">Contracts</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in year_rows %}
+        <tr>
+          <td class="symbol-cell">
+            <span class="mono">{{ r.underlying }}</span>
+            <span>{{ r.underlying_name }}</span>
+          </td>
+          <td class="num">{{ "{:,}".format(r.trades) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.notional_jpy) }}</td>
+          <td class="num">{{ "{:,.1f}".format(r.qty / r.trades) if r.trades else "" }}</td>
+          <td class="num buy">{{ "{:,.0f}".format(r.qty_buy) }}</td>
+          <td class="num sell">{{ "{:,.0f}".format(r.qty_sell) }}</td>
+          <td class="num buy">{{ "{:,.0f}".format(r.n_buy) }}</td>
+          <td class="num sell">{{ "{:,.0f}".format(r.n_sell) }}</td>
+          <td class="num {{ 'buy' if r.net_flow > 0 else 'sell' if r.net_flow < 0 else '' }}">{{ "{:+,.0f}".format(r.net_flow) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty_call) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty_put) }}</td>
+          <td class="num">{{ "{:,}".format(r.n_contracts) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Monthly heatmap</h2>
+  <div class="metric-bar">
+    <label>Metric
+      <select id="month-metric">
+        <option value="qty" selected>Qty</option>
+        <option value="trades">Trades</option>
+        <option value="notional_jpy">Notional (JPY)</option>
+        <option value="net_flow">Net aggressor flow</option>
+        <option value="qty_buy">Buy qty</option>
+        <option value="qty_sell">Sell qty</option>
+        <option value="qty_call">Call qty</option>
+        <option value="qty_put">Put qty</option>
+        <option value="n_contracts">Distinct contracts</option>
+      </select>
+    </label>
+  </div>
+  <div id="month-heatmap" style="height: 820px;"></div>
+</section>
+
+<section class="card">
+  <h2>Daily heatmap</h2>
+  <p class="muted">Hover any cell for the exact value.</p>
+  <div class="metric-bar">
+    <label>Metric
+      <select id="day-metric">
+        <option value="qty" selected>Qty</option>
+        <option value="trades">Trades</option>
+        <option value="notional_jpy">Notional (JPY)</option>
+        <option value="net_flow">Net aggressor flow</option>
+        <option value="qty_buy">Buy qty</option>
+        <option value="qty_sell">Sell qty</option>
+        <option value="qty_call">Call qty</option>
+        <option value="qty_put">Put qty</option>
+        <option value="n_contracts">Distinct contracts</option>
+      </select>
+    </label>
+  </div>
+  <div id="day-heatmap" style="height: 720px;"></div>
+</section>
+
+<script>
+const MONTHLY = {{ monthly_payload_json | safe }};
+const DAILY   = {{ daily_payload_json | safe }};
+
+const METRIC_LABELS = {
+  qty: "Qty",
+  trades: "Trades",
+  notional_jpy: "Notional (JPY)",
+  net_flow: "Net aggressor flow",
+  qty_buy: "Buy qty",
+  qty_sell: "Sell qty",
+  qty_call: "Call qty",
+  qty_put: "Put qty",
+  n_contracts: "Distinct contracts",
+};
+
+function fmt(n) {
+  if (n === null || n === undefined) return "";
+  const a = Math.abs(n);
+  if (a >= 1e12) return (n / 1e12).toFixed(1) + "T";
+  if (a >= 1e9)  return (n / 1e9).toFixed(1) + "B";
+  if (a >= 1e6)  return (n / 1e6).toFixed(1) + "M";
+  if (a >= 1e3)  return (n / 1e3).toFixed(1) + "k";
+  return Math.round(n).toString();
+}
+
+function isDiverging(metric) {
+  return metric === "net_flow";
+}
+
+function drawHeatmap(divId, payload, metric, showText) {
+  const z = payload.metrics[metric] || [];
+  const text = z.map(row => row.map(v => v === null ? "" : fmt(v)));
+  const label = METRIC_LABELS[metric] || metric;
+
+  const trace = {
+    type: "heatmap",
+    z: z,
+    x: payload.buckets,
+    y: payload.underlying_labels || payload.underlyings,
+    colorscale: isDiverging(metric) ? "RdBu" : "Viridis",
+    reversescale: isDiverging(metric),
+    zmid: isDiverging(metric) ? 0 : undefined,
+    text: text,
+    texttemplate: showText ? "%{text}" : "",
+    textfont: { size: 11, color: "#fff" },
+    hovertemplate: "<b>%{y}</b> · %{x}<br>" + label + ": <b>%{z:,.0f}</b><extra></extra>",
+    xgap: 1,
+    ygap: 1,
+  };
+
+  const layout = {
+    paper_bgcolor: "#161b22",
+    plot_bgcolor: "#161b22",
+    font: { color: "#e6edf3", family: "ui-monospace, Menlo, monospace", size: 11 },
+    margin: { l: 70, r: 30, t: 20, b: 90 },
+    xaxis: { tickangle: -45, automargin: true, type: "category" },
+    yaxis: { autorange: "reversed", automargin: true, type: "category" },
+  };
+
+  Plotly.react(divId, [trace], layout, { displayModeBar: false, responsive: true });
+}
+
+function refreshMonth() {
+  drawHeatmap("month-heatmap", MONTHLY, document.getElementById("month-metric").value, true);
+}
+function refreshDay() {
+  drawHeatmap("day-heatmap", DAILY, document.getElementById("day-metric").value, false);
+}
+
+document.getElementById("month-metric").addEventListener("change", refreshMonth);
+document.getElementById("day-metric").addEventListener("change", refreshDay);
+
+refreshMonth();
+refreshDay();
+</script>
+{% endblock %}

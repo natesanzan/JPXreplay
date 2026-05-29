@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Replay · sanzan{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Replay</h1>
+  <p class="muted">Pick a trade date and underlying, then choose a contract from the strike grid.</p>
+
+  <form class="filter-row" id="replay-filter"
+        hx-get="/replay/contracts" hx-target="#strikes-body" hx-swap="innerHTML"
+        hx-trigger="submit">
+    <div class="field">
+      <label for="date">Date</label>
+      <select name="date" id="date"
+              hx-get="/replay/underlyings"
+              hx-target="#underlying-wrap"
+              hx-swap="innerHTML"
+              hx-trigger="change"
+              required>
+        <option value="" disabled {% if not selected_date %}selected{% endif %}>—</option>
+        {% for d in dates %}
+          <option value="{{ d }}" {% if selected_date == d %}selected{% endif %}>{{ d }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field" id="underlying-wrap">
+      {% include "replay/_underlying_select.html" %}
+    </div>
+    <button type="submit">Show contracts</button>
+    <span class="muted htmx-indicator">loading…</span>
+  </form>
+</section>
+
+<div class="replay-grid">
+  <section class="card strikes-pane">
+    <div id="strikes-body">
+      {% if contracts_context %}
+        {% with date=contracts_context.date, underlying=contracts_context.underlying, underlying_label=contracts_context.underlying_label, summary=contracts_context.summary, expiries=contracts_context.expiries %}
+          {% include "replay/_strikes.html" %}
+        {% endwith %}
+      {% else %}
+        <div class="strikes-empty">pick a date + underlying above</div>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card chart-pane">
+    <div class="chart-tools">
+      <label class="toggle-field">
+        <input type="checkbox" id="quote-filter-pmm">
+        <span>PMM-sized clean</span>
+      </label>
+    </div>
+    <div id="chart-status" class="chart-status">no contract selected</div>
+    <div id="chart" class="chart-host"></div>
+    <div id="trades-body" class="trades-pane">
+      <div class="trades-empty">pick a contract to see its trades</div>
+    </div>
+  </section>
+</div>
+
+<script>
+  let selectedStrikeRow = null;
+
+  // Click-to-chart wiring on the strike table.
+  function selectStrike(row) {
+    selectedStrikeRow = row;
+    document.querySelectorAll('.strikes-table tr.selected').forEach(el => el.classList.remove('selected'));
+    row.classList.add('selected');
+
+    const params = new URLSearchParams({
+      date: row.dataset.date,
+      underlying: row.dataset.underlying,
+      expiry: row.dataset.expiry,
+      right: row.dataset.right,
+      strike: row.dataset.strike,
+      board: row.dataset.board,
+      quote_filter: document.getElementById('quote-filter-pmm').checked ? 'pmm_clean' : 'raw',
+    });
+
+    const status = document.getElementById('chart-status');
+    status.textContent = `loading ${row.dataset.right} ${row.dataset.strike} exp=${row.dataset.expiry} board=${row.dataset.board}…`;
+
+    fetch(`/replay/chart.json?${params}`)
+      .then(r => r.ok ? r.json() : r.text().then(t => Promise.reject(t)))
+      .then(fig => {
+        status.textContent = '';
+        Plotly.newPlot('chart', fig.data, fig.layout, fig.config);
+      })
+      .catch(err => {
+        status.textContent = `error: ${err}`;
+      });
+
+    const tradesBody = document.getElementById('trades-body');
+    tradesBody.innerHTML = '<div class="trades-empty">loading trades…</div>';
+    const tradesParams = new URLSearchParams({
+      date: row.dataset.date,
+      underlying: row.dataset.underlying,
+      expiry: row.dataset.expiry,
+      right: row.dataset.right,
+      strike: row.dataset.strike,
+      board: row.dataset.board,
+    });
+    fetch(`/replay/trades?${tradesParams}`)
+      .then(r => r.ok ? r.text() : r.text().then(t => Promise.reject(t)))
+      .then(html => { tradesBody.innerHTML = html; })
+      .catch(err => {
+        tradesBody.innerHTML = `<div class="trades-empty">error loading trades: ${err}</div>`;
+      });
+  }
+
+  // Delegate clicks so it survives HTMX swaps.
+  document.body.addEventListener('click', e => {
+    const row = e.target.closest('.strikes-table tbody tr[data-strike]');
+    if (row) selectStrike(row);
+  });
+
+  document.getElementById('quote-filter-pmm').addEventListener('change', () => {
+    if (selectedStrikeRow) selectStrike(selectedStrikeRow);
+  });
+
+  const initialSelected = document.querySelector('.strikes-table tbody tr.selected[data-strike]');
+  if (initialSelected) selectStrike(initialSelected);
+</script>
+{% endblock %}

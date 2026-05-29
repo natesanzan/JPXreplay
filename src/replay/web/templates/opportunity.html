@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% block title %}Opportunity · Sanzan Replay{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Opportunity Ranking</h1>
+  <p class="muted">
+    Scorecard by underlying: quote weakness, observed flow, estimated spread wallet,
+    persistence, and contract breadth. Scores are relative to the selected filter set.
+  </p>
+
+  <form method="get" class="filter-bar">
+    <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <label>Right
+      <select name="right">
+        <option value="" {% if not right %}selected{% endif %}>Both</option>
+        <option value="C" {% if right == 'C' %}selected{% endif %}>Calls</option>
+        <option value="P" {% if right == 'P' %}selected{% endif %}>Puts</option>
+      </select>
+    </label>
+    <label>Stale cap
+      <select name="stale_cap_s">
+        {% for opt in stale_cap_options %}
+          <option value="{{ opt }}" {% if stale_cap_s == opt %}selected{% endif %}>{{ opt }}s</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="grow">Underlyings
+      <input type="text" name="underlyings" value="{{ underlyings_selected | join(',') }}"
+             list="opportunity-underlying-options"
+             placeholder="blank = all, e.g. 7203,7974,8306">
+    </label>
+    <datalist id="opportunity-underlying-options">
+      {% for opt in underlying_options %}
+        <option value="{{ opt.symbol }}">{{ opt.label }}</option>
+      {% endfor %}
+    </datalist>
+    <div class="filter-check">
+      <input type="hidden" name="hide_etfs" value="0">
+      <label>
+        <input type="checkbox" name="hide_etfs" value="1" {% if hide_etfs %}checked{% endif %}>
+        Hide ETFs
+      </label>
+    </div>
+    <button type="submit">Apply</button>
+  </form>
+
+  <div class="page-intro">
+    <div>
+      <span class="intro-label">What this answers</span>
+      <span class="intro-body">Where to spend research time first &mdash; names that combine a weak displayed market with real, persistent flow and a non-trivial estimated spread wallet.</span>
+    </div>
+    <div>
+      <span class="intro-label">What good looks like</span>
+      <span class="intro-body">A high score driven by both quote weakness and activity (not one component). Treat the estimated wallet as a ceiling and confirm fills are monetizable on <code>Markouts</code> before trusting it.</span>
+    </div>
+  </div>
+
+  <div class="totals quality-totals">
+    <div><span class="totals-label">Underlyings</span><span class="totals-val">{{ "{:,}".format(totals.underlyings) }}</span></div>
+    <div><span class="totals-label">Trades</span><span class="totals-val">{{ "{:,}".format(totals.trades) }}</span></div>
+    <div><span class="totals-label">Qty</span><span class="totals-val">{{ "{:,.0f}".format(totals.qty) }}</span></div>
+    <div><span class="totals-label">Notional JPY</span><span class="totals-val">{{ "{:,.0f}".format(totals.notional_jpy) }}</span></div>
+    <div><span class="totals-label">Est spread wallet</span><span class="totals-val">{{ "{:,.0f}".format(totals.est_spread_wallet_jpy) }}</span></div>
+    <div><span class="totals-label">Avg score</span><span class="totals-val">{{ "{:.1f}".format(totals.avg_opportunity_score) if totals.avg_opportunity_score is not none else "" }}</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Score map</h2>
+    <span class="status-pill">x = activity, y = quote weakness, size = estimated spread wallet</span>
+  </div>
+  <div id="opportunity-scatter" class="opportunity-scatter"></div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Target list</h2>
+    <span class="status-pill">score = 35% quote + 30% activity + 20% wallet + 10% persistence + 5% breadth</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th class="num">Rank</th>
+          <th>Underlying</th>
+          <th>Bucket</th>
+          <th class="num">Score</th>
+          <th class="num">Quote</th>
+          <th class="num">Activity</th>
+          <th class="num">Wallet</th>
+          <th class="num">Persist</th>
+          <th class="num">Est wallet JPY</th>
+          <th class="num">Trades</th>
+          <th class="num">Qty</th>
+          <th class="num">Notional JPY</th>
+          <th class="num">Active contracts</th>
+          <th class="num">Trade days</th>
+          <th class="num">Signal days</th>
+          <th class="num">Two-sided</th>
+          <th class="num">One-visible</th>
+          <th class="num">Med spr bps</th>
+          <th class="num">Med spr JPY/ct</th>
+          <th class="num">Med min qty</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td class="num">{{ r.rank }}</td>
+          <td class="symbol-cell">
+            <a class="mono" href="{{ r.detail_href }}">{{ r.underlying }}</a>
+            <span>{{ r.underlying_name }}</span>
+            <div class="row-links">
+              <a href="{{ r.detail_href }}">Detail</a>
+              <a href="/market-quality?date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&underlyings={{ r.underlying }}&stale_cap_s={{ stale_cap_s }}">Quality</a>
+              <a href="/volume?date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&underlyings={{ r.underlying }}">Volume</a>
+              <a href="/marking?underlying={{ r.underlying }}&date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&stale_cap_s={{ stale_cap_s }}">Marking</a>
+              <a href="/calibrate?date={{ date_to }}&underlying={{ r.underlying }}">Calibrate</a>
+            </div>
+          </td>
+          <td>
+            <span class="status-pill {% if r.decision_bucket == 'Priority' %}status-ok{% elif r.decision_bucket in ['ETF', 'Review'] %}status-warning{% elif r.decision_bucket in ['No flow', 'Quote gap'] %}status-bad{% endif %}">
+              {{ r.decision_bucket }}
+            </span>
+          </td>
+          <td class="num score-cell">{{ "{:.1f}".format(r.opportunity_score) if r.opportunity_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1f}".format(r.quote_score) if r.quote_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1f}".format(r.activity_score) if r.activity_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1f}".format(r.wallet_score) if r.wallet_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1f}".format(r.persistence_score) if r.persistence_score is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.est_spread_wallet_jpy) if r.est_spread_wallet_jpy is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.trades | int) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.notional_jpy) }}</td>
+          <td class="num">{{ "{:,}".format(r.active_contracts | int) if r.active_contracts is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.active_trade_days | int) }}</td>
+          <td class="num">{{ "{:,}".format(r.signal_days | int) }} / {{ "{:,}".format(r.quality_days | int) }}</td>
+          <td class="num">{{ "{:.1%}".format(r.two_sided_time_pct) if r.two_sided_time_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.one_visible_market_pct) if r.one_visible_market_pct is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_spread_bps) if r.median_spread_bps is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.spread_value_per_contract_jpy) if r.spread_value_per_contract_jpy is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_min_l1_qty) if r.median_min_l1_qty is not none else "" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+const ROWS = {{ rows_json | safe }};
+
+function fmtJpy(n) {
+  if (n === null || n === undefined || Number.isNaN(n)) return "";
+  const a = Math.abs(n);
+  if (a >= 1e12) return (n / 1e12).toFixed(1) + "T";
+  if (a >= 1e9) return (n / 1e9).toFixed(1) + "B";
+  if (a >= 1e6) return (n / 1e6).toFixed(1) + "M";
+  if (a >= 1e3) return (n / 1e3).toFixed(1) + "k";
+  return Math.round(n).toString();
+}
+
+function drawOpportunityScatter() {
+  const host = document.getElementById("opportunity-scatter");
+  if (!ROWS.length) {
+    host.innerHTML = "<p class=\"muted\">No rows for the selected filters.</p>";
+    return;
+  }
+
+  const markerSizes = ROWS.map(r => Math.max(9, Math.min(34, 9 + (r.wallet_score || 0) * 0.25)));
+  const customdata = ROWS.map(r => [
+    r.underlying_label,
+    (r.opportunity_score || 0).toFixed(1),
+    r.decision_bucket,
+    fmtJpy(r.est_spread_wallet_jpy || 0),
+    (r.trades || 0).toLocaleString(),
+    fmtJpy(r.notional_jpy || 0),
+  ]);
+
+  const trace = {
+    type: "scatter",
+    mode: "markers+text",
+    x: ROWS.map(r => r.activity_score || 0),
+    y: ROWS.map(r => r.quote_score || 0),
+    text: ROWS.map(r => r.underlying),
+    textposition: "top center",
+    textfont: { size: 10, color: "#e6edf3" },
+    customdata: customdata,
+    marker: {
+      size: markerSizes,
+      color: ROWS.map(r => r.opportunity_score || 0),
+      colorscale: "Viridis",
+      showscale: true,
+      colorbar: { title: "Score" },
+      line: { color: "#0d1117", width: 1 },
+      opacity: 0.88,
+    },
+    hovertemplate:
+      "<b>%{customdata[0]}</b><br>" +
+      "Score: <b>%{customdata[1]}</b> · %{customdata[2]}<br>" +
+      "Activity: %{x:.1f}<br>" +
+      "Quote weakness: %{y:.1f}<br>" +
+      "Est wallet: %{customdata[3]} JPY<br>" +
+      "Trades: %{customdata[4]}<br>" +
+      "Notional: %{customdata[5]} JPY<extra></extra>",
+  };
+
+  const layout = {
+    height: 520,
+    paper_bgcolor: "#161b22",
+    plot_bgcolor: "#161b22",
+    font: { color: "#e6edf3", family: "ui-monospace, Menlo, monospace", size: 11 },
+    margin: { l: 62, r: 58, t: 16, b: 58 },
+    xaxis: {
+      title: "Activity score",
+      range: [-3, 103],
+      gridcolor: "#30363d",
+      zerolinecolor: "#444c56",
+    },
+    yaxis: {
+      title: "Quote weakness score",
+      range: [-3, 103],
+      gridcolor: "#30363d",
+      zerolinecolor: "#444c56",
+    },
+  };
+
+  Plotly.react(host, [trace], layout, { displayModeBar: false, responsive: true });
+}
+
+drawOpportunityScatter();
+</script>
+{% endblock %}

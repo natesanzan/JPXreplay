@@ -1,0 +1,11 @@
+<label for="underlying">Underlying</label>
+<select name="underlying" id="underlying" required {% if not underlyings %}disabled{% endif %}>
+  {% if underlyings %}
+    <option value="" disabled {% if not selected_underlying %}selected{% endif %}>—</option>
+    {% for opt in underlying_options %}
+      <option value="{{ opt.symbol }}" {% if selected_underlying == opt.symbol %}selected{% endif %}>{{ opt.label }}</option>
+    {% endfor %}
+  {% else %}
+    <option value="" disabled selected>(pick a date first)</option>
+  {% endif %}
+</select>

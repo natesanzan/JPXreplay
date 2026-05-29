@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}PMM Feasibility · Sanzan Replay{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>PMM Feasibility</h1>
+  <p class="muted">
+    Proxy for whether existing clean, PMM-sized quote time makes quoting obligations plausible for each underlying.
+  </p>
+
+  <form method="get" class="filter-bar">
+    <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <label>Right
+      <select name="right">
+        <option value="" {% if not right %}selected{% endif %}>Both</option>
+        <option value="C" {% if right == 'C' %}selected{% endif %}>Calls</option>
+        <option value="P" {% if right == 'P' %}selected{% endif %}>Puts</option>
+      </select>
+    </label>
+    <label>Stale cap
+      <select name="stale_cap_s">
+        {% for opt in stale_cap_options %}
+          <option value="{{ opt }}" {% if stale_cap_s == opt %}selected{% endif %}>{{ opt }}s</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Coverage target
+      <input type="number" name="target_coverage" value="{{ '%.2f'|format(target_coverage) }}" min="0.10" max="1.00" step="0.05">
+    </label>
+    <label class="grow">Underlyings
+      <input type="text" name="underlyings" value="{{ underlyings_selected | join(',') }}"
+             list="pmm-underlying-options" placeholder="blank = all, e.g. 9984,7974,8306">
+    </label>
+    <datalist id="pmm-underlying-options">
+      {% for opt in underlying_options %}
+        <option value="{{ opt.symbol }}">{{ opt.label }}</option>
+      {% endfor %}
+    </datalist>
+    <div class="filter-check">
+      <input type="hidden" name="hide_etfs" value="0">
+      <label>
+        <input type="checkbox" name="hide_etfs" value="1" {% if hide_etfs %}checked{% endif %}>
+        Hide ETFs
+      </label>
+    </div>
+    <button type="submit">Apply</button>
+  </form>
+
+  <div class="page-intro">
+    <div>
+      <span class="intro-label">What this answers</span>
+      <span class="intro-body">Whether the displayed market already spends enough time in PMM-sized, two-sided quotes that meeting the 70% quoting obligation looks feasible &mdash; per name, before we add our own quotes.</span>
+    </div>
+    <div>
+      <span class="intro-label">What good looks like</span>
+      <span class="intro-body">Coverage above your target, high pass-day %, and at least 10 names in the <code>Likely feasible</code> bucket (the fixed-subsidy threshold). This is a clean-quote-time proxy, not official OSE compliance.</span>
+    </div>
+  </div>
+
+  <div class="totals quality-totals">
+    <div><span class="totals-label">Underlyings</span><span class="totals-val">{{ "{:,}".format(totals.underlyings) }}</span></div>
+    <div><span class="totals-label">Likely feasible</span><span class="totals-val">{{ "{:,}".format(totals.likely_feasible) }}</span></div>
+    <div><span class="totals-label">Needs work</span><span class="totals-val">{{ "{:,}".format(totals.needs_work) }}</span></div>
+    <div><span class="totals-label">Low feasibility</span><span class="totals-val">{{ "{:,}".format(totals.low_feasibility) }}</span></div>
+    <div><span class="totals-label">Avg score</span><span class="totals-val">{{ "{:.1f}".format(totals.avg_pmm_score) if totals.avg_pmm_score is not none else "" }}</span></div>
+    <div><span class="totals-label">Avg PMM coverage</span><span class="totals-val">{{ "{:.1%}".format(totals.avg_pmm_coverage_pct) if totals.avg_pmm_coverage_pct is not none else "" }}</span></div>
+  </div>
+</section>
+
+{% if totals.underlyings %}
+<div class="verdict {{ 'go' if totals.likely_feasible >= 10 else ('caution' if totals.likely_feasible > 0 else 'stop') }}">
+  <div class="verdict-label">Fixed subsidy needs 10 names at 70%</div>
+  <div class="verdict-headline">{{ "{:,}".format(totals.likely_feasible) }} of {{ "{:,}".format(totals.underlyings) }} names look likely-feasible to quote at PMM size.</div>
+  <p>
+    {% if totals.likely_feasible >= 10 %}Enough names to clear the 10-name fixed-incentive threshold on this proxy.{% else %}Below the 10-name threshold on this proxy &mdash; widen the window or coverage target, or accept fewer subsidised names.{% endif %}
+    Average PMM coverage is {{ "{:.0%}".format(totals.avg_pmm_coverage_pct) if totals.avg_pmm_coverage_pct is not none else "n/a" }}. Feasibility here reflects existing clean quote time, not our own future quoting.
+  </p>
+</div>
+{% endif %}
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Feasibility Table</h2>
+    <span class="status-pill">coverage = PMM-sized two-sided quote time / observed quote time</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th>Underlying</th>
+          <th>Bucket</th>
+          <th class="num">Score</th>
+          <th class="num">PMM coverage</th>
+          <th class="num">Pass days</th>
+          <th class="num">Avg daily cov</th>
+          <th class="num">Two-sided cov</th>
+          <th class="num">Observed hrs</th>
+          <th class="num">PMM hrs</th>
+          <th class="num">Active contracts</th>
+          <th class="num">Trades</th>
+          <th class="num">Notional JPY</th>
+          <th class="num">Med spr bps</th>
+          <th class="num">Med min qty</th>
+          <th>Links</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td class="symbol-cell"><span class="mono">{{ r.underlying }}</span><span>{{ r.underlying_name }}</span></td>
+          <td>
+            <span class="status-pill {% if r.pmm_bucket == 'Likely feasible' %}status-ok{% elif r.pmm_bucket == 'Needs quoting work' %}status-warning{% elif r.pmm_bucket in ['Low feasibility', 'No flow'] %}status-bad{% endif %}">
+              {{ r.pmm_bucket }}
+            </span>
+          </td>
+          <td class="num score-cell">{{ "{:.1f}".format(r.pmm_feasibility_score) if r.pmm_feasibility_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.pmm_coverage_pct) if r.pmm_coverage_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.pass_day_pct) if r.pass_day_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.avg_daily_pmm_coverage_pct) if r.avg_daily_pmm_coverage_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.two_sided_coverage_pct) if r.two_sided_coverage_pct is not none else "" }}</td>
+          <td class="num">{{ "{:,.1f}".format(r.observed_seconds / 3600.0) if r.observed_seconds is not none else "" }}</td>
+          <td class="num">{{ "{:,.1f}".format(r.pmm_sized_seconds / 3600.0) if r.pmm_sized_seconds is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.active_contracts | int) if r.active_contracts is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.trades | int) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.notional_jpy) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_spread_bps) if r.median_spread_bps is not none else "" }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.median_min_l1_qty) if r.median_min_l1_qty is not none else "" }}</td>
+          <td>
+            <div class="row-links">
+              <a href="/decision?date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&underlyings={{ r.underlying }}">Decision</a>
+              <a href="/market-quality?date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&underlyings={{ r.underlying }}&stale_cap_s={{ stale_cap_s }}">Quality</a>
+              <a href="/opportunity/detail?underlying={{ r.underlying }}&date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}">Opportunity</a>
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

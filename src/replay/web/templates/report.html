@@ -1,0 +1,376 @@
+{% extends "base.html" %}
+{% block title %}Business Report · Sanzan Replay{% endblock %}
+{% block content %}
+<section class="card report-hero">
+  <div class="report-title-row">
+    <div>
+      <h1>OSE Individual Securities Options PMM Report</h1>
+      <p class="muted">
+        Current decision package for the subsidy-first, capital-constrained market-making opportunity.
+      </p>
+    </div>
+    <span class="status-pill status-warning">Working report</span>
+  </div>
+
+  <form method="get" class="filter-bar">
+    <label>As of <input type="date" name="as_of_date" value="{{ as_of_date }}"></label>
+    <label>MMP cap
+      <input type="number" name="mmp_cap" value="{{ mmp_cap }}" min="1" max="10000" step="1">
+    </label>
+    <label>Capital low mm
+      <input type="number" name="capital_low_m" value="{{ '%.0f'|format(capital_low_m) }}" min="1" max="100000" step="1">
+    </label>
+    <label>Capital high mm
+      <input type="number" name="capital_high_m" value="{{ '%.0f'|format(capital_high_m) }}" min="1" max="100000" step="1">
+    </label>
+    <button type="submit">Apply</button>
+  </form>
+
+  <div class="verdict caution">
+    <div class="verdict-label">Current answer</div>
+    <div class="verdict-headline">Proceed only as a 10-name, risk-throttled subsidy strategy &mdash; not yet a capital commitment.</div>
+    <p>
+      JPY {{ "{:,.0f}".format(totals.capital_low_jpy / 1000000) }}-{{ "{:,.0f}".format(totals.capital_high_jpy / 1000000) }}mm
+      is enough to test a carefully selected 10-name program if MMP and stop-quoting rules work as assumed.
+      It is not enough to warehouse broad unhedged short-option risk or quote the full list aggressively.
+      The economics rest on the subsidy yield below, not on proven spread capture.
+    </p>
+  </div>
+
+  <div class="kpi-hero">
+    <div class="kpi feature">
+      <span class="kpi-label">Rank-2 subsidy yield · 10 names</span>
+      <span class="kpi-value good">{{ "{:.0f}".format(totals.rank2_10_annual_yield_high * 100) }}&ndash;{{ "{:.0f}".format(totals.rank2_10_annual_yield_low * 100) }}%</span>
+      <span class="kpi-sub">annual fixed subsidy &divide; committed capital</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">Committed capital</span>
+      <span class="kpi-value">{{ "{:,.0f}".format(totals.capital_low_jpy / 1000000) }}&ndash;{{ "{:,.0f}".format(totals.capital_high_jpy / 1000000) }}mm</span>
+      <span class="kpi-sub">JPY · you set this in the filter</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">Annual fixed subsidy</span>
+      <span class="kpi-value">{{ "{:,.0f}".format(10 * totals.rank2_monthly_per_name * 12 / 1000000) }}mm</span>
+      <span class="kpi-sub">Rank 2 · 10 names · only if condition B (70%) is met</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">Practical-10 capital at risk</span>
+      <span class="kpi-value warn">{{ "{:,.1f}".format(totals.practical10_mmp_stress_jpy / 1000000) }}mm</span>
+      <span class="kpi-sub">MMP-capped stress at {{ "{:,}".format(totals.mmp_cap) }} lots &approx; {{ "{:.0%}".format(totals.practical10_mmp_stress_jpy / totals.capital_low_jpy) }} of low capital</span>
+    </div>
+  </div>
+
+  <div class="callout">
+    <h3>What changed since the March 2026 proposal</h3>
+    <ul>
+      <li><strong>Hedging adds margin, it does not reduce it.</strong> The proposal assumed portfolio VaR cuts a delta-hedged book to ~35&ndash;40% of naked. In practice the option account and the stock/futures hedge sit in different margin silos, so a delta hedge is JSCC-<em>additive</em>. Capital is heavier than the proposal's $0.3&ndash;0.9M estimates &mdash; hedge options with options where possible. See <a href="/pmm-margin">PMM Margin</a> and <a href="/pilot">Pilot</a>.</li>
+      <li><strong>The gate is markout, not flow.</strong> Aggregate passive markout is mildly positive but hides large name-level dispersion; several high-wallet names lose value by the 300s horizon. See <a href="/decision">Decision</a> and <a href="/markout">Markouts</a>.</li>
+      <li><strong>Displayed mids are not fair value.</strong> They are largely Optiver's risk-transfer marks, so calibrating to them is circular. The independent anchor lives on <a href="/reference">Reference</a>.</li>
+      <li><strong>Subsidy qualification needs 10 names at 70%.</strong> A 1&ndash;5 name pilot is operationally useful but does not by itself earn the monthly fixed amount.</li>
+    </ul>
+  </div>
+
+  <div class="report-thesis-grid">
+    <div>
+      <span class="totals-label">Fixed incentive threshold</span>
+      <strong>10 names at 70% performance rate</strong>
+      <p>
+        A 1-5 name pilot is useful operationally, but it does not appear to qualify for the monthly fixed amount by itself.
+      </p>
+    </div>
+    <div>
+      <span class="totals-label">Operating posture</span>
+      <strong>Quote to qualify, not to out-risk Optiver.</strong>
+      <p>
+        Quote behind the market when risk-increasing, improve bids/offers only when reducing inventory, and stop after a sweep.
+      </p>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Capital And Incentive Snapshot</h2>
+    <span class="status-pill">JSCC {{ totals.jscc_margin_date }} · spot {{ totals.spot_date }}</span>
+  </div>
+  <div class="totals quality-totals">
+    <div><span class="totals-label">Committed capital</span><span class="totals-val">{{ "{:,.0f}".format(totals.capital_low_jpy / 1000000) }}-{{ "{:,.0f}".format(totals.capital_high_jpy / 1000000) }}mm</span></div>
+    <div><span class="totals-label">MMP cap</span><span class="totals-val">{{ "{:,}".format(totals.mmp_cap) }} lots</span></div>
+    <div><span class="totals-label">Lowest-MMP 10 cap stress</span><span class="totals-val">{{ "{:,.1f}".format(totals.low10_mmp_stress_jpy / 1000000) }}mm</span></div>
+    <div><span class="totals-label">Practical 10 cap stress</span><span class="totals-val">{{ "{:,.1f}".format(totals.practical10_mmp_stress_jpy / 1000000) }}mm</span></div>
+    <div><span class="totals-label">Full list cap stress</span><span class="totals-val">{{ "{:,.1f}".format(totals.full32_mmp_stress_jpy / 1000000) }}mm</span></div>
+    <div><span class="totals-label">Full list gross stress</span><span class="totals-val">{{ "{:,.1f}".format(totals.full32_gross_stress_jpy / 1000000000) }}bn</span></div>
+    <div><span class="totals-label">Rank 2 fixed yield</span><span class="totals-val">{{ "{:.1%}".format(totals.rank2_10_annual_yield_high) }}-{{ "{:.1%}".format(totals.rank2_10_annual_yield_low) }}</span></div>
+    <div><span class="totals-label">Rank 1 fixed yield</span><span class="totals-val">{{ "{:.1%}".format(totals.rank1_10_annual_yield_high) }}-{{ "{:.1%}".format(totals.rank1_10_annual_yield_low) }}</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Scenario Sizing</h2>
+    <span class="status-pill">aggregate MMP-cap stress versus gross all-required-offers stress</span>
+  </div>
+  <div id="scenario-chart" class="report-chart"></div>
+
+  <p class="muted">
+    MMP cap stress means: for each selected underlying, assume required offers are swept until the aggregate MMP cap is reached, allocating fills first to the required option series with the highest JSCC short IM per contract. It is additive/no-offset and assumes one cap-sized sweep per name. Single quote is the floor case &mdash; getting lifted on just the single most margin-expensive required series at minimum quote size. Gross stress is the much harsher ceiling where every required offer is lifted. All figures are JPY millions (mm); e.g. 1,675.1mm = ¥1.675bn.
+  </p>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th>Scenario</th>
+          <th class="num">Names</th>
+          <th class="num">MMP cap stress</th>
+          <th class="num">Single quote</th>
+          <th class="num">Gross stress</th>
+          <th class="num">Fixed eligible</th>
+          <th class="num">Rank 2 annual</th>
+          <th class="num">Rank 2 yield</th>
+          <th>Names</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in scenarios %}
+        <tr>
+          <td>{{ r.label }}</td>
+          <td class="num">{{ "{:,}".format(r.count) }}</td>
+          <td class="num score-cell">{{ "{:,.1f}".format(r.mmp_stress_jpy / 1000000) }}mm</td>
+          <td class="num">{{ "{:,.1f}".format(r.single_quote_stress_jpy / 1000000) }}mm</td>
+          <td class="num">{{ "{:,.1f}".format(r.gross_all_required_jpy / 1000000) }}mm</td>
+          <td class="num">{% if r.fixed_eligible %}Yes{% else %}No{% endif %}</td>
+          <td class="num">{{ "{:,.1f}".format(r.rank2_annual_jpy / 1000000) }}mm</td>
+          <td class="num">
+            {% if r.rank2_yield_low is not none %}
+              {{ "{:.1%}".format(r.rank2_yield_high) }}-{{ "{:.1%}".format(r.rank2_yield_low) }}
+            {% endif %}
+          </td>
+          <td class="mono report-code-list">{{ r.codes }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Candidate Pool Capital View</h2>
+    <span class="status-pill">first pass, not final target list</span>
+  </div>
+  <div id="candidate-chart" class="report-chart"></div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th>Underlying</th>
+          <th class="num">Min qty</th>
+          <th class="num">Cap qty</th>
+          <th class="num">MMP cap stress</th>
+          <th class="num">Single quote</th>
+          <th class="num">% of low capital</th>
+          <th class="num">Gross all-required</th>
+          <th class="num">Pilot peak IM</th>
+          <th class="num">Pilot PnL</th>
+          <th>Risk note</th>
+          <th>Links</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in candidate_rows %}
+        <tr>
+          <td class="symbol-cell"><span class="mono">{{ r.underlying }}</span><span>{{ r.underlying_name }}</span></td>
+          <td class="num">{{ "{:,}".format(r.min_qty) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.mmp_cap_qty) }}</td>
+          <td class="num score-cell">{{ "{:,.1f}".format(r.mmp_cap_short_im_jpy / 1000000) }}mm</td>
+          <td class="num">{{ "{:,.1f}".format(r.single_quote_stress_jpy / 1000000) }}mm</td>
+          <td class="num">{{ "{:.1%}".format(r.capital_low_pct) }}</td>
+          <td class="num">{{ "{:,.1f}".format(r.all_required_short_im_jpy / 1000000) }}mm</td>
+          <td class="num">{{ "{:,.1f}".format(r.peak_im / 1000000) + "mm" if r.peak_im is not none else "" }}</td>
+          <td class="num">{{ "{:+,.1f}".format(r.pnl / 1000000) + "mm" if r.pnl is not none else "" }}</td>
+          <td>{{ r.risk_note }}</td>
+          <td>
+            <div class="row-links">
+              <a href="/pmm-margin?as_of_date={{ as_of_date }}&detail_underlying={{ r.underlying }}">PMM Margin</a>
+              <a href="/pilot?underlying={{ r.underlying }}&date_from=2025-04-01&date_to={{ as_of_date }}&rule=skip_itm">Pilot</a>
+              <a href="/decision?date_from=2026-01-05&date_to={{ as_of_date }}&underlyings={{ r.underlying }}">Decision</a>
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Historical Pilot Cross-Check</h2>
+    <span class="status-pill">full-year skip_itm baseline</span>
+  </div>
+  <div id="pilot-chart" class="report-chart"></div>
+  <p class="muted">
+    This is a baseline passive-fill simulation. It carries positions across days, but it does not yet model risk-throttled quote skew, MMP sweeps, or stop-quoting behavior.
+  </p>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>What The Report Answers</h2>
+    <span class="status-pill">decision framework</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table report-question-table">
+      <thead>
+        <tr>
+          <th>Question</th>
+          <th>Current answer</th>
+          <th>Evidence</th>
+          <th>Next</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in question_rows %}
+        <tr>
+          <td>{{ r.question }}</td>
+          <td>{{ r.current_answer }}</td>
+          <td>{{ r.evidence }}</td>
+          <td>{{ r.next }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Tooling Gaps Exposed By The Report</h2>
+    <span class="status-pill">build queue</span>
+  </div>
+  <div class="report-gap-grid">
+    {% for r in tool_gap_rows %}
+      <div>
+        <span class="totals-label">{{ r.area }}</span>
+        <strong>{{ r.gap }}</strong>
+        <p>{{ r.build }}</p>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+<script>
+const SCENARIOS = {{ scenarios_json | safe }};
+const CANDIDATES = {{ candidate_rows_json | safe }};
+const PILOT = {{ pilot_rows_json | safe }};
+const TOP_RISK = {{ top_risk_rows_json | safe }};
+
+function fmtMm(n) {
+  if (n === null || n === undefined || Number.isNaN(n)) return "";
+  return (n / 1000000).toFixed(1) + "mm";
+}
+
+function baseLayout(height, leftMargin) {
+  return {
+    height: height,
+    paper_bgcolor: "#161b22",
+    plot_bgcolor: "#161b22",
+    font: { color: "#e6edf3", family: "ui-monospace, Menlo, monospace", size: 11 },
+    margin: { l: leftMargin, r: 32, t: 18, b: 54 },
+    legend: { orientation: "h", x: 0, y: 1.1 },
+    xaxis: { gridcolor: "#30363d", zerolinecolor: "#444c56" },
+    yaxis: { gridcolor: "#30363d", zerolinecolor: "#444c56" },
+  };
+}
+
+function drawScenarioChart() {
+  const labels = SCENARIOS.map(r => r.label);
+  const mmp = {
+    type: "bar",
+    name: "MMP cap stress",
+    x: labels,
+    y: SCENARIOS.map(r => r.mmp_stress_jpy / 1000000),
+    marker: { color: "#58a6ff" },
+    hovertemplate: "%{x}<br>MMP cap stress: <b>%{y:.1f}mm</b><extra></extra>",
+  };
+  const gross = {
+    type: "bar",
+    name: "Gross all-required",
+    x: labels,
+    y: SCENARIOS.map(r => r.gross_all_required_jpy / 1000000),
+    marker: { color: "#d29922" },
+    hovertemplate: "%{x}<br>Gross stress: <b>%{y:.1f}mm</b><extra></extra>",
+  };
+  const layout = baseLayout(440, 58);
+  layout.barmode = "group";
+  layout.yaxis.title = "JPY mm";
+  layout.xaxis.tickangle = -15;
+  Plotly.react("scenario-chart", [mmp, gross], layout, { displayModeBar: false, responsive: true });
+}
+
+function drawCandidateChart() {
+  const rows = [...CANDIDATES].sort((a, b) => (a.mmp_cap_short_im_jpy || 0) - (b.mmp_cap_short_im_jpy || 0));
+  const labels = rows.map(r => r.underlying + " " + r.underlying_name);
+  const mmp = {
+    type: "bar",
+    orientation: "h",
+    name: "MMP cap stress",
+    y: labels,
+    x: rows.map(r => (r.mmp_cap_short_im_jpy || 0) / 1000000),
+    marker: { color: "#58a6ff" },
+    hovertemplate: "%{y}<br>MMP cap stress: <b>%{x:.1f}mm</b><extra></extra>",
+  };
+  const pilot = {
+    type: "bar",
+    orientation: "h",
+    name: "Pilot peak IM",
+    y: labels,
+    x: rows.map(r => r.peak_im === null ? 0 : r.peak_im / 1000000),
+    marker: { color: "#f85149", opacity: 0.72 },
+    hovertemplate: "%{y}<br>Pilot peak IM: <b>%{x:.1f}mm</b><extra></extra>",
+  };
+  const layout = baseLayout(620, 150);
+  layout.barmode = "group";
+  layout.xaxis.title = "JPY mm";
+  layout.yaxis.autorange = "reversed";
+  Plotly.react("candidate-chart", [mmp, pilot], layout, { displayModeBar: false, responsive: true });
+}
+
+function drawPilotChart() {
+  const rows = [...PILOT].sort((a, b) => (b.peak_im || 0) - (a.peak_im || 0));
+  const trace = {
+    type: "scatter",
+    mode: "markers+text",
+    x: rows.map(r => r.peak_im / 1000000),
+    y: rows.map(r => r.pnl / 1000000),
+    text: rows.map(r => r.underlying),
+    textposition: "top center",
+    textfont: { size: 10, color: "#e6edf3" },
+    customdata: rows.map(r => [r.underlying_name, fmtMm(r.ending_im), (r.filled_qty || 0).toLocaleString()]),
+    marker: {
+      size: rows.map(r => Math.max(9, Math.min(34, 8 + Math.sqrt(r.filled_qty || 0) * 0.22))),
+      color: rows.map(r => r.pnl / 1000000),
+      colorscale: "RdYlGn",
+      showscale: true,
+      colorbar: { title: "PnL mm" },
+      line: { color: "#0d1117", width: 1 },
+      opacity: 0.9,
+    },
+    hovertemplate:
+      "<b>%{text} %{customdata[0]}</b><br>" +
+      "Peak IM: %{x:.1f}mm<br>" +
+      "PnL: %{y:+.1f}mm<br>" +
+      "Ending IM: %{customdata[1]}<br>" +
+      "Filled qty: %{customdata[2]}<extra></extra>",
+  };
+  const layout = baseLayout(460, 70);
+  layout.xaxis.title = "Peak option IM, JPY mm";
+  layout.yaxis.title = "Total Pilot PnL, JPY mm";
+  Plotly.react("pilot-chart", [trace], layout, { displayModeBar: false, responsive: true });
+}
+
+drawScenarioChart();
+drawCandidateChart();
+drawPilotChart();
+</script>
+{% endblock %}

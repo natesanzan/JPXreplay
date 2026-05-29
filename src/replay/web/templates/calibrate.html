@@ -1,0 +1,527 @@
+{% extends "base.html" %}
+{% block title %}Calibrate · sanzan{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Calibrate</h1>
+  <p class="muted">
+    Fit SVI/SSVI volatility smiles from the reconstructed historical top-of-book snapshot.
+    Time inputs are JST.
+  </p>
+
+  <form class="filter-row" id="calibrate-form">
+    <div class="field">
+      <label for="cal-date">Date</label>
+      <select name="date" id="cal-date" required>
+        <option value="" disabled {% if not selected_date %}selected{% endif %}>-</option>
+        {% for d in dates %}
+          <option value="{{ d }}" {% if d == selected_date %}selected{% endif %}>{{ d }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="cal-underlying">Underlying</label>
+      <select name="underlying" id="cal-underlying" required {% if not underlyings %}disabled{% endif %}>
+        <option value="" disabled {% if not selected_underlying %}selected{% endif %}>-</option>
+        {% for opt in underlying_options %}
+          <option value="{{ opt.symbol }}" {% if opt.symbol == selected_underlying %}selected{% endif %}>{{ opt.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="cal-time">Time</label>
+      <input type="time" step="1" id="cal-time" name="time"
+             value="{{ selected_time }}"
+             {% if time_bounds %}min="{{ time_bounds.start }}" max="{{ time_bounds.end }}"{% endif %}
+             required>
+    </div>
+    <div class="field">
+      <label for="cal-mode">Model</label>
+      <select id="cal-mode" name="mode">
+        <option value="ssvi" {% if mode == "ssvi" %}selected{% endif %}>SSVI</option>
+        <option value="svi" {% if mode == "svi" %}selected{% endif %}>SVI</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="cal-points">Points</label>
+      <select id="cal-points" name="point_mode">
+        <option value="otm" {% if point_mode == "otm" %}selected{% endif %}>OTM</option>
+        <option value="all" {% if point_mode == "all" %}selected{% endif %}>All</option>
+        <option value="calls" {% if point_mode == "calls" %}selected{% endif %}>Calls</option>
+        <option value="puts" {% if point_mode == "puts" %}selected{% endif %}>Puts</option>
+      </select>
+    </div>
+    <button type="submit">Calibrate</button>
+    <button type="button" class="secondary" id="replay-toggle" disabled>Replay</button>
+    <div class="field compact-field">
+      <label for="replay-speed">Speed</label>
+      <select id="replay-speed">
+        <option value="1">1x</option>
+        <option value="2">2x</option>
+        <option value="5">5x</option>
+        <option value="10">10x</option>
+      </select>
+    </div>
+  </form>
+  <div id="time-range" class="muted calibrate-hint">
+    {% if time_bounds %}
+      Range {{ time_bounds.start }} - {{ time_bounds.end }} JST
+    {% else %}
+      Pick a date and underlying to load the intraday time range.
+    {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <div class="calibrate-status-row">
+    <div id="calibrate-status" class="chart-status">no calibration loaded</div>
+    <div id="expiry-pills" class="expiry-pills"></div>
+  </div>
+  <div id="surface-summary" class="summary-grid"></div>
+</section>
+
+<section class="card">
+  <h2>SVI-JW Parameters by Expiry</h2>
+  <div class="table-scroll">
+    <table class="data-table fit-table">
+      <thead>
+        <tr>
+          <th>Expiry</th>
+          <th>Source</th>
+          <th>Reason</th>
+          <th class="num">ATM Vol</th>
+          <th class="num">Skew</th>
+          <th class="num">Put Wing</th>
+          <th class="num">Call Wing</th>
+          <th class="num">Min Var</th>
+          <th class="num">Fit RMSE</th>
+          <th class="num">Mkt RMSE</th>
+          <th class="num">Points</th>
+          <th class="num">2S Quotes</th>
+          <th class="num">Parity</th>
+          <th class="num">T</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="fit-table-body">
+        <tr><td colspan="15" class="muted">run a calibration</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<div class="calibrate-grid">
+  <section class="card chart-pane compact-chart-pane">
+    <div class="panel-header">
+      <h2 id="smile-title">Smile</h2>
+      <div class="metric-bar compact-metric-bar">
+        <label>Show
+          <select id="iv-filter">
+            <option value="otm" selected>OTM</option>
+            <option value="all">All</option>
+            <option value="calls">Calls</option>
+            <option value="puts">Puts</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div id="smile-chart" class="chart-host smile-chart-host"></div>
+  </section>
+
+  <section class="card">
+    <h2>Selected Expiry</h2>
+    <div id="expiry-details" class="detail-grid muted">select an expiry</div>
+  </section>
+</div>
+
+<script>
+const INITIAL = {
+  date: {{ selected_date | tojson }},
+  underlying: {{ selected_underlying | tojson }},
+  time: {{ selected_time | tojson }},
+};
+
+let currentPayload = null;
+let selectedExpiry = null;
+let replayTimer = null;
+let loadingSurface = false;
+let loadSeq = 0;
+
+const els = {
+  form: document.getElementById("calibrate-form"),
+  date: document.getElementById("cal-date"),
+  underlying: document.getElementById("cal-underlying"),
+  time: document.getElementById("cal-time"),
+  mode: document.getElementById("cal-mode"),
+  points: document.getElementById("cal-points"),
+  status: document.getElementById("calibrate-status"),
+  summary: document.getElementById("surface-summary"),
+  fitBody: document.getElementById("fit-table-body"),
+  expiryPills: document.getElementById("expiry-pills"),
+  smileTitle: document.getElementById("smile-title"),
+  expiryDetails: document.getElementById("expiry-details"),
+  timeRange: document.getElementById("time-range"),
+  replayToggle: document.getElementById("replay-toggle"),
+  replaySpeed: document.getElementById("replay-speed"),
+  ivFilter: document.getElementById("iv-filter"),
+};
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[ch]);
+}
+
+function fmtNum(value, decimals = 2) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "-";
+  return Number(value).toLocaleString(undefined, { maximumFractionDigits: decimals, minimumFractionDigits: decimals });
+}
+
+function fmtPct(value, decimals = 2) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "-";
+  return (Number(value) * 100).toFixed(decimals) + "%";
+}
+
+function fmtTimeParts(totalSeconds) {
+  const secondsInDay = 24 * 60 * 60;
+  totalSeconds = ((totalSeconds % secondsInDay) + secondsInDay) % secondsInDay;
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = Math.floor(totalSeconds % 60);
+  return [h, m, s].map((x) => String(x).padStart(2, "0")).join(":");
+}
+
+function parseTimeSeconds(value) {
+  const parts = String(value || "00:00:00").split(":").map((x) => Number(x));
+  return (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0);
+}
+
+async function loadUnderlyings() {
+  const date = els.date.value;
+  els.underlying.innerHTML = '<option value="">-</option>';
+  els.underlying.disabled = true;
+  if (!date) return;
+  const res = await fetch(`/calibrate/underlyings.json?date=${encodeURIComponent(date)}`);
+  const payload = await res.json();
+  const options = payload.underlying_options || (payload.underlyings || []).map((u) => ({ symbol: u, label: u }));
+  for (const item of options) {
+    const option = document.createElement("option");
+    option.value = item.symbol;
+    option.textContent = item.label || item.symbol;
+    els.underlying.appendChild(option);
+  }
+  els.underlying.disabled = !(payload.underlyings || []).length;
+  if ((payload.underlyings || []).length) {
+    els.underlying.value = payload.underlyings[0];
+    await loadTimeBounds();
+  }
+}
+
+async function loadTimeBounds() {
+  const date = els.date.value;
+  const underlying = els.underlying.value;
+  if (!date || !underlying) return;
+  try {
+    const params = new URLSearchParams({ date, underlying });
+    const res = await fetch(`/calibrate/time-bounds.json?${params}`);
+    if (!res.ok) throw new Error(await res.text());
+    const bounds = await res.json();
+    els.time.min = bounds.start;
+    els.time.max = bounds.end;
+    const current = parseTimeSeconds(els.time.value);
+    const start = parseTimeSeconds(bounds.start);
+    const end = parseTimeSeconds(bounds.end);
+    if (!els.time.value || current < start || current > end) {
+      els.time.value = bounds.default;
+    }
+    els.timeRange.textContent = `Range ${bounds.start} - ${bounds.end} JST`;
+    els.replayToggle.disabled = false;
+  } catch (err) {
+    els.timeRange.textContent = `time range unavailable: ${err}`;
+    els.replayToggle.disabled = true;
+  }
+}
+
+function requestParams() {
+  return new URLSearchParams({
+    date: els.date.value,
+    underlying: els.underlying.value,
+    time: els.time.value,
+    mode: els.mode.value,
+    point_mode: els.points.value,
+  });
+}
+
+async function loadSurface(updateUrl = true) {
+  if (!els.date.value || !els.underlying.value || !els.time.value) return;
+  const seq = ++loadSeq;
+  loadingSurface = true;
+  els.status.textContent = `calibrating ${els.underlying.value} ${els.date.value} ${els.time.value} JST...`;
+  try {
+    const params = requestParams();
+    const res = await fetch(`/calibrate/surface.json?${params}`);
+    if (!res.ok) throw new Error(await res.text());
+    const payload = await res.json();
+    if (seq !== loadSeq) return;
+    currentPayload = payload;
+    if (!selectedExpiry || !payload.expiries.includes(selectedExpiry)) {
+      selectedExpiry = payload.expiries[0] || null;
+    }
+    renderSurface();
+    if (updateUrl) {
+      history.replaceState(null, "", `/calibrate?${params}`);
+    }
+  } catch (err) {
+    els.status.textContent = `error: ${err.message || err}`;
+  } finally {
+    if (seq === loadSeq) loadingSurface = false;
+  }
+}
+
+function renderSurface() {
+  const p = currentPayload;
+  if (!p) return;
+  els.status.textContent = `${p.underlying} ${p.asof_ts} | ${p.effective_mode || p.configured_mode}`;
+  renderSummary(p);
+  renderExpiryPills(p);
+  renderFitTable(p);
+  renderSmile(p);
+  renderExpiryDetails(p);
+}
+
+function renderSummary(p) {
+  const ssvi = p.ssvi ? `rho ${fmtNum(p.ssvi.rho, 4)} / eta ${fmtNum(p.ssvi.eta, 4)} / gamma ${fmtNum(p.ssvi.gamma, 4)}` : "-";
+  els.summary.innerHTML = [
+    ["Spot", fmtNum(p.underlying_price, 2)],
+    ["Quotes", fmtNum(p.input_summary.snapshot_quotes, 0)],
+    ["Market IVs", fmtNum(p.input_summary.market_iv_points, 0)],
+    ["Fit Points", fmtNum(p.input_summary.calibration_points, 0)],
+    ["Expiries", fmtNum(p.input_summary.fitted_expiries, 0)],
+    ["Mode", escapeHtml(p.effective_mode || p.configured_mode)],
+    ["Fallback", escapeHtml(p.global_fallback_reason_code || "-")],
+    ["SSVI", escapeHtml(ssvi)],
+  ].map(([label, value]) => `
+    <div><span class="totals-label">${label}</span><span class="totals-val">${value}</span></div>
+  `).join("");
+}
+
+function renderExpiryPills(p) {
+  els.expiryPills.innerHTML = "";
+  for (const exp of p.expiries) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = exp === selectedExpiry ? "" : "secondary";
+    btn.textContent = exp;
+    btn.addEventListener("click", () => {
+      selectedExpiry = exp;
+      renderSurface();
+    });
+    els.expiryPills.appendChild(btn);
+  }
+}
+
+function renderFitTable(p) {
+  if (!p.fits.length) {
+    els.fitBody.innerHTML = '<tr><td colspan="15" class="muted">no fitted expiries</td></tr>';
+    return;
+  }
+  els.fitBody.innerHTML = p.fits.map((f) => {
+    const atmVol = f.time_to_expiry > 0 ? Math.sqrt(Math.max(f.v, 0) / f.time_to_expiry) : null;
+    const selected = f.expiry === selectedExpiry ? "selected" : "";
+    const mktRmse = f.market_rmse ?? f.rmse_all_two_sided;
+    return `
+      <tr class="${selected}" data-expiry="${escapeHtml(f.expiry)}">
+        <td>${escapeHtml(f.expiry)}</td>
+        <td>${escapeHtml(f.effective_source || "-")}</td>
+        <td>${escapeHtml(f.fallback_reason_code || "-")}</td>
+        <td class="num">${fmtPct(atmVol, 1)}</td>
+        <td class="num">${fmtNum(f.psi, 4)}</td>
+        <td class="num">${fmtNum(f.p, 4)}</td>
+        <td class="num">${fmtNum(f.c, 4)}</td>
+        <td class="num">${fmtNum(f.vt, 4)}</td>
+        <td class="num">${fmtPct(f.fit_rmse ?? f.rmse, 2)}</td>
+        <td class="num">${fmtPct(mktRmse, 2)}</td>
+        <td class="num">${fmtNum(f.num_points, 0)}</td>
+        <td class="num">${fmtNum(f.n_two_sided_quotes, 0)}</td>
+        <td class="num">${fmtNum(f.n_parity_pairs, 0)}</td>
+        <td class="num">${fmtNum(f.time_to_expiry, 3)}</td>
+        <td><span class="status-pill status-${escapeHtml(f.fit_status)}">${escapeHtml(f.fit_status)}</span></td>
+      </tr>
+    `;
+  }).join("");
+}
+
+function filteredMarket(points, mode, forward) {
+  const valid = (points || []).filter((p) => p.bid_iv > 0 && p.ask_iv > 0);
+  if (mode === "calls") return valid.filter((p) => p.right === "C").sort((a, b) => a.strike - b.strike);
+  if (mode === "puts") return valid.filter((p) => p.right === "P").sort((a, b) => a.strike - b.strike);
+  if (mode === "all") return valid.sort((a, b) => a.strike - b.strike);
+  if (!valid.length) return [];
+  const atmStrike = valid.reduce((best, p) => Math.abs(p.strike - forward) < Math.abs(best - forward) ? p.strike : best, valid[0].strike);
+  return valid.filter((p) => {
+    if (p.strike < atmStrike) return p.right === "P";
+    if (p.strike > atmStrike) return p.right === "C";
+    return true;
+  }).sort((a, b) => a.strike - b.strike);
+}
+
+function renderSmile(p) {
+  const smile = selectedExpiry ? p.smiles[selectedExpiry] : null;
+  if (!smile) {
+    Plotly.purge("smile-chart");
+    els.smileTitle.textContent = "Smile";
+    return;
+  }
+  els.smileTitle.textContent = `Smile: ${p.underlying} ${selectedExpiry}`;
+  const market = filteredMarket(smile.market_ivs || [], els.ivFilter.value, smile.forward);
+  const barsX = [];
+  const barsY = [];
+  for (const point of market) {
+    barsX.push(point.strike, point.strike, null);
+    barsY.push(point.bid_iv * 100, point.ask_iv * 100, null);
+  }
+  const calib = smile.calibration_points || [];
+  const traces = [
+    {
+      type: "scatter",
+      mode: "lines",
+      name: "Model",
+      x: smile.curve.map((x) => x.strike),
+      y: smile.curve.map((x) => x.iv * 100),
+      line: { color: "#4fc3f7", width: 2 },
+      hovertemplate: "K %{x:.0f}<br>IV %{y:.2f}%<extra></extra>",
+    },
+    {
+      type: "scatter",
+      mode: "lines",
+      name: "Bid/Ask IV",
+      x: barsX,
+      y: barsY,
+      line: { color: "#ff6b6b", width: 2 },
+      hoverinfo: "skip",
+      connectgaps: false,
+    },
+    {
+      type: "scatter",
+      mode: "markers",
+      name: "Market mid",
+      x: market.map((x) => x.strike),
+      y: market.map((x) => x.mid_iv * 100),
+      marker: { color: "#ffffff", size: 7, line: { color: "#ff6b6b", width: 1.5 } },
+      customdata: market.map((x) => [x.right, x.board, x.rel_spread]),
+      hovertemplate: "K %{x:.0f}<br>%{customdata[0]} board %{customdata[1]}<br>Mid IV %{y:.2f}%<br>Spread %{customdata[2]:.2f}<extra></extra>",
+    },
+    {
+      type: "scatter",
+      mode: "markers",
+      name: "Fit input",
+      x: calib.map((x) => x.strike),
+      y: calib.map((x) => x.mid_iv * 100),
+      marker: { color: "#facc15", size: 6, line: { color: "#0d1117", width: 1 } },
+      hovertemplate: "K %{x:.0f}<br>Input IV %{y:.2f}%<extra></extra>",
+    },
+  ];
+  const allY = traces.flatMap((t) => (t.y || []).filter((v) => v !== null && Number.isFinite(v)));
+  const yMin = allY.length ? Math.floor(Math.min(...allY) - 1) : 0;
+  const yMax = allY.length ? Math.ceil(Math.max(...allY) + 1) : 100;
+  const layout = {
+    paper_bgcolor: "#161b22",
+    plot_bgcolor: "#0d1117",
+    font: { color: "#e6edf3", family: "system-ui" },
+    margin: { t: 18, r: 22, b: 42, l: 56 },
+    xaxis: { title: "Strike", gridcolor: "#21262d", zerolinecolor: "#30363d", tickfont: { color: "#8b949e" } },
+    yaxis: { title: "IV", ticksuffix: "%", range: [yMin, yMax], gridcolor: "#21262d", zerolinecolor: "#30363d", tickfont: { color: "#8b949e" } },
+    legend: { orientation: "h", x: 0, y: 1.08, font: { size: 11 }, bgcolor: "rgba(0,0,0,0)" },
+    hovermode: "closest",
+    shapes: [{
+      type: "line",
+      x0: smile.forward,
+      x1: smile.forward,
+      y0: 0,
+      y1: 1,
+      yref: "paper",
+      line: { color: "rgba(230,237,243,0.35)", width: 1, dash: "dot" },
+    }],
+  };
+  Plotly.react("smile-chart", traces, layout, { displaylogo: false, responsive: true });
+}
+
+function renderExpiryDetails(p) {
+  const smile = selectedExpiry ? p.smiles[selectedExpiry] : null;
+  if (!smile) {
+    els.expiryDetails.textContent = "select an expiry";
+    return;
+  }
+  const q = smile.input_quality || {};
+  els.expiryDetails.innerHTML = [
+    ["Forward", fmtNum(smile.forward, 2)],
+    ["T", fmtNum(smile.time_to_expiry, 4)],
+    ["Fit RMSE", fmtPct(smile.fit_rmse ?? smile.rmse, 2)],
+    ["All 2S RMSE", fmtPct(smile.rmse_all_two_sided, 2)],
+    ["Right Wing RMSE", fmtPct(smile.right_wing_rmse, 2)],
+    ["Forward Source", escapeHtml(smile.forward_source || "-")],
+    ["Forward Reliable", smile.forward_reliable ? "yes" : "no"],
+    ["Spread Cap", fmtNum(q.spread_cap_used, 2)],
+    ["Display Points", fmtNum(q.display_points, 0)],
+    ["Selected Points", fmtNum(q.selected_points, 0)],
+    ["Optimizer", escapeHtml((smile.optimizer || {}).selected_seed || "-")],
+  ].map(([label, value]) => `
+    <div><span>${label}</span><strong>${value}</strong></div>
+  `).join("");
+}
+
+function startReplay() {
+  if (replayTimer) return;
+  els.replayToggle.textContent = "Stop";
+  replayTimer = setInterval(() => {
+    if (loadingSurface) return;
+    const speed = Number(els.replaySpeed.value || 1);
+    const next = parseTimeSeconds(els.time.value) + speed;
+    const max = parseTimeSeconds(els.time.max || "23:59:59");
+    if (next > max) {
+      stopReplay();
+      return;
+    }
+    els.time.value = fmtTimeParts(next);
+    loadSurface(false);
+  }, 1000);
+}
+
+function stopReplay() {
+  if (replayTimer) clearInterval(replayTimer);
+  replayTimer = null;
+  els.replayToggle.textContent = "Replay";
+}
+
+els.form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  stopReplay();
+  loadSurface(true);
+});
+els.date.addEventListener("change", async () => {
+  stopReplay();
+  await loadUnderlyings();
+});
+els.underlying.addEventListener("change", async () => {
+  stopReplay();
+  await loadTimeBounds();
+});
+els.mode.addEventListener("change", () => { if (currentPayload) loadSurface(true); });
+els.points.addEventListener("change", () => { if (currentPayload) loadSurface(true); });
+els.ivFilter.addEventListener("change", renderSurface);
+els.replayToggle.addEventListener("click", () => {
+  if (replayTimer) stopReplay();
+  else startReplay();
+});
+els.fitBody.addEventListener("click", (event) => {
+  const row = event.target.closest("tr[data-expiry]");
+  if (!row) return;
+  selectedExpiry = row.dataset.expiry;
+  renderSurface();
+});
+
+if (INITIAL.date && INITIAL.underlying && INITIAL.time) {
+  els.replayToggle.disabled = false;
+  loadSurface(false);
+}
+</script>
+{% endblock %}

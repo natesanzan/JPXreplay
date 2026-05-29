@@ -1,0 +1,52 @@
+<div class="strikes-head">
+  <h2>{{ underlying_label }} · {{ date }}</h2>
+  <div class="strikes-summary">
+    <div><span class="lbl">open</span>{{ "%.2f"|format(summary.mid_open) }}</div>
+    <div><span class="lbl">close</span>{{ "%.2f"|format(summary.mid_close) }}</div>
+    <div><span class="lbl">low</span>{{ "%.2f"|format(summary.mid_min) }}</div>
+    <div><span class="lbl">high</span>{{ "%.2f"|format(summary.mid_max) }}</div>
+    <div><span class="lbl">mean</span>{{ "%.2f"|format(summary.mid_mean) }}</div>
+    <div><span class="lbl">rows</span>{{ summary.usable_rows }} / {{ summary.rows }}</div>
+  </div>
+</div>
+<div class="strikes-scroll">
+  <table class="strikes-table">
+    <thead>
+      <tr>
+        <th></th>
+        <th>R</th>
+        <th>Strike</th>
+        <th>Board</th>
+        <th>Book</th>
+        <th title="quote_state == two_sided">2-sided</th>
+        <th title="two-sided AND bid < ask AND not crossed_or_locked AND top bid/ask quantity meets PMM minimum where known">Clean</th>
+        <th>Tr</th>
+        <th>Qty</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for exp in expiries %}
+        <tr class="expiry-divider"><td colspan="9">{{ exp.expiry }} · {{ exp.rows|length }} contracts</td></tr>
+        {% for r in exp.rows %}
+          <tr class="{{ 'atm' if r.atm else '' }} {{ 'selected' if r.selected else '' }}"
+              data-date="{{ date }}"
+              data-underlying="{{ underlying }}"
+              data-expiry="{{ exp.expiry }}"
+              data-right="{{ r.right }}"
+              data-strike="{{ '%g' % r.strike }}"
+              data-board="{{ r.board }}">
+            <td></td>
+            <td>{{ r.right }}</td>
+            <td>{{ "%g"|format(r.strike) }}</td>
+            <td>{{ r.board }}</td>
+            <td>{{ r.book_changes }}</td>
+            <td>{{ r.two_sided_rows }}</td>
+            <td>{{ r.clean_rows }}</td>
+            <td>{{ r.n_trades }}</td>
+            <td>{{ r.traded_qty }}</td>
+          </tr>
+        {% endfor %}
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

@@ -1,0 +1,57 @@
+<div class="trades-head">
+  <h3>Trades</h3>
+  <div class="trades-summary">
+    <div><span class="lbl">contract</span>{{ right }} {{ strike }} · {{ expiry }} · {{ board }}</div>
+    <div><span class="lbl">mult</span>×{{ multiplier }}</div>
+    <div><span class="lbl">count</span>{{ rows|length }}</div>
+    {% if rows %}
+      <div><span class="lbl">buys</span>{{ n_buys }}</div>
+      <div><span class="lbl">sells</span>{{ n_sells }}</div>
+      <div><span class="lbl">qty</span>{{ total_qty }}</div>
+      <div><span class="lbl">notional</span>¥{{ "{:,.0f}".format(total_notional) }}</div>
+      <div><span class="lbl">vwap</span>{{ "%.2f"|format(vwap) }}</div>
+      <div><span class="lbl">first</span>{{ first_ts }}</div>
+      <div><span class="lbl">last</span>{{ last_ts }}</div>
+    {% endif %}
+  </div>
+</div>
+{% if rows %}
+<div class="trades-scroll">
+  <table class="trades-table">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Time (JST)</th>
+        <th>Expiry</th>
+        <th>Strike</th>
+        <th>Side</th>
+        <th>Price</th>
+        <th>Qty</th>
+        <th>Notional</th>
+        <th title="match number assigned by the venue">Match #</th>
+        <th title="order reference">Order ref</th>
+        <th>Quality</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in rows %}
+      <tr class="trade-{{ 'buy' if t.side_key == 'B' else 'sell' }}">
+        <td>{{ loop.index }}</td>
+        <td>{{ t.ts_text }}</td>
+        <td>{{ expiry }}</td>
+        <td>{{ strike }}</td>
+        <td class="side">{{ t.side_label }}</td>
+        <td>{{ "%.2f"|format(t.price) }}</td>
+        <td>{{ t.qty }}</td>
+        <td>¥{{ "{:,.2f}".format(t.notional) }}</td>
+        <td>{{ t.match_no }}</td>
+        <td>{{ t.order_ref }}</td>
+        <td class="qf">{{ t.quality_flags }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="trades-empty">no trades for this contract</div>
+{% endif %}

@@ -1,0 +1,355 @@
+{% extends "base.html" %}
+{% block title %}Decision Package · Sanzan Replay{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Decision Package</h1>
+  <p class="muted">
+    Combined target shortlist: opportunity score, passive trade markout, PMM feasibility, and evidence coverage.
+  </p>
+
+  <form method="get" class="filter-bar">
+    <label>From <input type="date" name="date_from" value="{{ date_from }}"></label>
+    <label>To <input type="date" name="date_to" value="{{ date_to }}"></label>
+    <label>Right
+      <select name="right">
+        <option value="" {% if not right %}selected{% endif %}>Both</option>
+        <option value="C" {% if right == 'C' %}selected{% endif %}>Calls</option>
+        <option value="P" {% if right == 'P' %}selected{% endif %}>Puts</option>
+      </select>
+    </label>
+    <label>Stale cap
+      <select name="stale_cap_s">
+        {% for opt in stale_cap_options %}
+          <option value="{{ opt }}" {% if stale_cap_s == opt %}selected{% endif %}>{{ opt }}s</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Markout
+      <input type="number" name="markout_horizon_s" value="{{ markout_horizon_s }}" min="1" max="86400" step="1">
+    </label>
+    <label>Targets
+      <input type="number" name="target_limit" value="{{ target_limit }}" min="1" max="100" step="1">
+    </label>
+    <label>PMM target
+      <input type="number" name="target_coverage" value="{{ '%.2f'|format(target_coverage) }}" min="0.10" max="1.00" step="0.05">
+    </label>
+    <label>Residual scan
+      <input type="number" name="residual_scan_top" value="{{ residual_scan_top }}" min="0" max="10" step="1">
+    </label>
+    <label class="grow">Underlyings
+      <input type="text" name="underlyings" value="{{ underlyings_selected | join(',') }}"
+             list="decision-underlying-options" placeholder="blank = top opportunity names">
+    </label>
+    <datalist id="decision-underlying-options">
+      {% for opt in underlying_options %}
+        <option value="{{ opt.symbol }}">{{ opt.label }}</option>
+      {% endfor %}
+    </datalist>
+    <div class="filter-check">
+      <input type="hidden" name="hide_etfs" value="0">
+      <label>
+        <input type="checkbox" name="hide_etfs" value="1" {% if hide_etfs %}checked{% endif %}>
+        Hide ETFs
+      </label>
+    </div>
+    <button type="submit">Apply</button>
+  </form>
+
+  <div class="page-intro">
+    <div>
+      <span class="intro-label">What this answers</span>
+      <span class="intro-body">Which names clear the whole funnel at once &mdash; weak displayed market &times; real flow &times; monetizable passive fills &times; feasible PMM coverage &mdash; for the selected window.</span>
+    </div>
+    <div>
+      <span class="intro-label">What good looks like</span>
+      <span class="intro-body">Names in the <code>Priority diligence</code> bucket with positive LP markout, PMM coverage above target, and few names sitting in the negative-markout strip below.</span>
+    </div>
+  </div>
+</section>
+
+<div class="verdict {{ 'go' if 'Pursue' in recommendation.stance else ('stop' if recommendation.stance in ['Keep research small', 'Insufficient evidence'] else 'caution') }}">
+  <div class="verdict-label">Preliminary stance · {{ date_from }} to {{ date_to }}</div>
+  <div class="verdict-headline">{{ recommendation.stance }}</div>
+  <p>{{ recommendation.answer }}</p>
+  <p class="muted">{{ recommendation.next }}</p>
+  {% if dispersion.n %}
+  <div class="dispersion-strip">
+    <span>Per-name {{ markout_horizon_s }}s LP markout:</span>
+    <span><b class="{{ 'neg' if dispersion.n_negative else 'pos' }}">{{ dispersion.n_negative }}/{{ dispersion.n }}</b> names negative{% if dispersion.pct_negative is not none %} ({{ "{:.0%}".format(dispersion.pct_negative) }}){% endif %}</span>
+    <span>min <b class="neg">{{ "{:+.2f}".format(dispersion.min) }}</b></span>
+    <span>median <b>{{ "{:+.2f}".format(dispersion.median) }}</b></span>
+    <span>max <b class="pos">{{ "{:+.2f}".format(dispersion.max) }}</b></span>
+    {% if dispersion.worst_label %}<span>worst: <b>{{ dispersion.worst_label }}</b></span>{% endif %}
+  </div>
+  {% endif %}
+</div>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Shortlist Snapshot</h2>
+    <span class="status-pill">aggregate average hides name-level dispersion &mdash; see strip above</span>
+  </div>
+  <div class="totals quality-totals">
+    <div><span class="totals-label">Underlyings</span><span class="totals-val">{{ "{:,}".format(totals.underlyings) }}</span></div>
+    <div><span class="totals-label">Priority</span><span class="totals-val">{{ "{:,}".format(totals.priority) }}</span></div>
+    <div><span class="totals-label">Review</span><span class="totals-val">{{ "{:,}".format(totals.review) }}</span></div>
+    <div><span class="totals-label">Adverse risk</span><span class="totals-val">{{ "{:,}".format(totals.adverse_selection) }}</span></div>
+    <div><span class="totals-label">PMM feasible</span><span class="totals-val">{{ "{:,}".format(totals.pmm_feasible) }}</span></div>
+    <div><span class="totals-label">Valid markouts</span><span class="totals-val">{{ "{:,}".format(totals.valid_markouts) }}</span></div>
+    <div><span class="totals-label">Avg score</span><span class="totals-val">{{ "{:.1f}".format(totals.avg_decision_score) if totals.avg_decision_score is not none else "" }}</span></div>
+    <div><span class="totals-label">Top target</span><span class="totals-val">{{ totals.top_underlying_label }}</span></div>
+    <div><span class="totals-label">Weighted LP markout</span><span class="totals-val">{{ "{:+.2f}".format(totals.weighted_lp_markout) if totals.weighted_lp_markout is not none else "" }}</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Go / No-Go Map</h2>
+    <span class="status-pill">x = est spread wallet · y = LP markout · color = bucket · size = matched markouts</span>
+  </div>
+  <p class="muted" style="margin-top:0">
+    Upper-right is the target zone: meaningful wallet <em>and</em> positive passive markout. Anything below the zero line
+    loses value on passive fills regardless of how big the wallet looks.
+  </p>
+  <div id="decision-scatter" class="opportunity-scatter"></div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Target Decision Table</h2>
+    <span class="status-pill">score = 30% opportunity + 30% markout + 25% PMM + 15% evidence</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th>Underlying</th>
+          <th>Bucket</th>
+          <th class="num">Decision</th>
+          <th class="num">Opp</th>
+          <th class="num">Markout</th>
+          <th class="num">PMM</th>
+          <th class="num">Evidence</th>
+          <th class="num">LP markout</th>
+          <th class="num">Spread cap</th>
+          <th class="num">Win rate</th>
+          <th class="num">PMM cov</th>
+          <th class="num">Trades</th>
+          <th class="num">Valid markouts</th>
+          <th class="num">Est wallet JPY</th>
+          <th>Note</th>
+          <th>Links</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td class="symbol-cell">
+            <a class="mono" href="{{ r.decision_href }}">{{ r.underlying }}</a>
+            <span>{{ r.underlying_name }}</span>
+          </td>
+          <td>
+            <span class="status-pill {% if r.decision_bucket == 'Priority diligence' %}status-ok{% elif r.decision_bucket in ['Review', 'Needs markout data'] %}status-warning{% elif r.decision_bucket in ['Adverse-selection risk', 'PMM weak'] %}status-bad{% endif %}">
+              {{ r.decision_bucket }}
+            </span>
+          </td>
+          <td class="num score-cell">{{ "{:.1f}".format(r.decision_score) if r.decision_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1f}".format(r.opportunity_score) if r.opportunity_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1f}".format(r.markout_component) if r.markout_component is not none else "" }}</td>
+          <td class="num">{{ "{:.1f}".format(r.pmm_feasibility_score) if r.pmm_feasibility_score is not none else "" }}</td>
+          <td class="num">{{ "{:.1f}".format(r.evidence_score) if r.evidence_score is not none else "" }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.avg_lp_markout) if r.avg_lp_markout is not none else "" }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.avg_spread_capture) if r.avg_spread_capture is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.win_rate) if r.win_rate is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.pmm_coverage_pct) if r.pmm_coverage_pct is not none else "" }}</td>
+          <td class="num">{{ "{:,}".format(r.trades | int) }}</td>
+          <td class="num">{{ "{:,}".format(r.valid_markouts | int) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.est_spread_wallet_jpy) if r.est_spread_wallet_jpy is not none else "" }}</td>
+          <td>{{ r.decision_note }}</td>
+          <td>
+            <div class="row-links">
+              <a href="/markout?date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&underlyings={{ r.underlying }}&horizon_s={{ markout_horizon_s }}">Markout</a>
+              <a href="/pmm?date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&underlyings={{ r.underlying }}&stale_cap_s={{ stale_cap_s }}">PMM</a>
+              <a href="/reference?date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&underlyings={{ r.underlying }}&stale_cap_s={{ stale_cap_s }}">Reference</a>
+              <a href="/opportunity/detail?underlying={{ r.underlying }}&date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&stale_cap_s={{ stale_cap_s }}">Opportunity</a>
+              <a href="{{ r.marking_href }}">Marking</a>
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Markout Horizon Check</h2>
+    <span class="status-pill">all shortlisted names</span>
+  </div>
+  <div class="table-scroll">
+    <table class="data-table opportunity-table">
+      <thead>
+        <tr>
+          <th class="num">Horizon</th>
+          <th class="num">Valid</th>
+          <th class="num">Qty</th>
+          <th class="num">Spread capture</th>
+          <th class="num">LP markout</th>
+          <th class="num">Retained</th>
+          <th class="num">Win rate</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in horizon_rows %}
+        <tr>
+          <td class="num">{{ "{:,}".format(r.horizon_s) }}s</td>
+          <td class="num">{{ "{:,}".format(r.valid_markouts) }}</td>
+          <td class="num">{{ "{:,.0f}".format(r.qty) }}</td>
+          <td class="num">{{ "{:+.2f}".format(r.avg_spread_capture) if r.avg_spread_capture is not none else "" }}</td>
+          <td class="num score-cell">{{ "{:+.2f}".format(r.avg_lp_markout) if r.avg_lp_markout is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.avg_spread_retention_pct) if r.avg_spread_retention_pct is not none else "" }}</td>
+          <td class="num">{{ "{:.1%}".format(r.win_rate) if r.win_rate is not none else "" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="panel-header">
+    <h2>Clean Residual Scan</h2>
+    <span class="status-pill">non-adjusted · reliable forward · quote >= 300s · fit above offer · residual <= -10</span>
+  </div>
+  {% if residual_scan_top == 0 %}
+    <p class="muted">Residual scan not run for this view.</p>
+  {% else %}
+    <div class="table-scroll">
+      <table class="data-table opportunity-table">
+        <thead>
+          <tr>
+            <th>Underlying</th>
+            <th class="num">Candidates</th>
+            <th class="num">Dates</th>
+            <th class="num">Expiries</th>
+            <th class="num">Traded</th>
+            <th class="num">Worst resid</th>
+            <th class="num">Avg ask-fit</th>
+            <th>Error</th>
+            <th>Links</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for r in residual_rows %}
+          <tr>
+            <td class="symbol-cell"><span class="mono">{{ r.underlying }}</span><span>{{ r.underlying_label }}</span></td>
+            <td class="num">{{ "{:,}".format(r.count) }}</td>
+            <td class="num">{{ "{:,}".format(r.dates) }}</td>
+            <td class="num">{{ "{:,}".format(r.expiries) }}</td>
+            <td class="num">{{ "{:,}".format(r.traded) }}</td>
+            <td class="num">{{ "{:+.2f}".format(r.min_residual_vol_pts) if r.min_residual_vol_pts is not none else "" }}</td>
+            <td class="num">{{ "{:+.2f}".format(r.avg_ask_residual_vol_pts) if r.avg_ask_residual_vol_pts is not none else "" }}</td>
+            <td>{{ r.error }}</td>
+            <td><a href="/marking?underlying={{ r.underlying }}&date_from={{ date_from }}&date_to={{ date_to }}&right={{ right }}&stale_cap_s={{ stale_cap_s }}&min_quote_s=300&include_adjusted=0">Marking</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+
+<script>
+const ROWS = {{ rows_json | safe }};
+
+function fmtJpy(n) {
+  if (n === null || n === undefined || Number.isNaN(n)) return "";
+  const a = Math.abs(n);
+  if (a >= 1e12) return (n / 1e12).toFixed(1) + "T";
+  if (a >= 1e9) return (n / 1e9).toFixed(1) + "B";
+  if (a >= 1e6) return (n / 1e6).toFixed(1) + "M";
+  if (a >= 1e3) return (n / 1e3).toFixed(1) + "k";
+  return Math.round(n).toString();
+}
+
+const BUCKET_COLORS = {
+  "Priority diligence": "#3fb950",
+  "Review": "#d29922",
+  "Adverse-selection risk": "#f85149",
+  "Needs markout data": "#58a6ff",
+  "PMM weak": "#a371f7",
+  "Wait": "#8b949e",
+};
+
+function drawDecisionScatter() {
+  const host = document.getElementById("decision-scatter");
+  if (!host) return;
+  const pts = ROWS.filter(r =>
+    !r.is_etf &&
+    r.avg_lp_markout !== null && r.avg_lp_markout !== undefined &&
+    r.est_spread_wallet_jpy && r.est_spread_wallet_jpy > 0
+  );
+  if (!pts.length) {
+    host.innerHTML = "<p class=\"muted\">No names have both an estimated wallet and a matched markout in this window.</p>";
+    return;
+  }
+  const buckets = [...new Set(pts.map(r => r.decision_bucket))];
+  const traces = buckets.map(bucket => {
+    const rows = pts.filter(r => r.decision_bucket === bucket);
+    return {
+      type: "scatter",
+      mode: "markers+text",
+      name: bucket,
+      x: rows.map(r => r.est_spread_wallet_jpy),
+      y: rows.map(r => r.avg_lp_markout),
+      text: rows.map(r => r.underlying),
+      textposition: "top center",
+      textfont: { size: 9, color: "#8b949e" },
+      customdata: rows.map(r => [
+        r.underlying_name || "",
+        fmtJpy(r.est_spread_wallet_jpy || 0),
+        (r.win_rate === null || r.win_rate === undefined) ? "" : (r.win_rate * 100).toFixed(0) + "%",
+        (r.pmm_coverage_pct === null || r.pmm_coverage_pct === undefined) ? "" : (r.pmm_coverage_pct * 100).toFixed(0) + "%",
+        (r.valid_markouts || 0).toLocaleString(),
+      ]),
+      marker: {
+        size: rows.map(r => Math.max(8, Math.min(36, 8 + Math.sqrt(r.valid_markouts || 0) * 0.6))),
+        color: BUCKET_COLORS[bucket] || "#8b949e",
+        line: { color: "#0d1117", width: 1 },
+        opacity: 0.85,
+      },
+      hovertemplate:
+        "<b>%{text} %{customdata[0]}</b><br>" +
+        "Est wallet: %{customdata[1]} JPY<br>" +
+        "LP markout: %{y:+.2f}<br>" +
+        "Win rate: %{customdata[2]}<br>" +
+        "PMM cov: %{customdata[3]}<br>" +
+        "Matched markouts: %{customdata[4]}<extra>" + bucket + "</extra>",
+    };
+  });
+
+  const layout = {
+    height: 520,
+    paper_bgcolor: "#161b22",
+    plot_bgcolor: "#161b22",
+    font: { color: "#e6edf3", family: "ui-monospace, Menlo, monospace", size: 11 },
+    margin: { l: 66, r: 24, t: 12, b: 58 },
+    legend: { orientation: "h", x: 0, y: 1.12, font: { size: 10 } },
+    xaxis: { title: "Est spread wallet (JPY, log)", type: "log", gridcolor: "#30363d", zerolinecolor: "#444c56", tickformat: "~s" },
+    yaxis: { title: "Avg LP markout (option price pts)", gridcolor: "#30363d", zerolinecolor: "#444c56" },
+    shapes: [{
+      type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: 0, y1: 0,
+      line: { color: "#f85149", width: 1, dash: "dot" },
+    }],
+    annotations: [{
+      xref: "paper", x: 0.99, yref: "y", y: 0, yanchor: "bottom", xanchor: "right",
+      showarrow: false, text: "monetizable above this line", font: { size: 10, color: "#8b949e" },
+    }],
+  };
+  Plotly.react(host, traces, layout, { displayModeBar: false, responsive: true });
+}
+
+drawDecisionScatter();
+</script>
+{% endblock %}
